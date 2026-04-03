@@ -19,7 +19,7 @@ export class PlayerController {
     this.moveRight = false;
     this.velocity = new THREE.Vector3();
     this.direction = new THREE.Vector3();
-    this.speed = 5.0;
+    this.speed = 7.5;
     this.friction = 8.0;
 
     // Collision
@@ -101,7 +101,7 @@ export class PlayerController {
       this.velocity.z -= this.direction.z * this.speed * delta;
     }
     if (this.moveLeft || this.moveRight) {
-      this.velocity.x -= this.direction.x * this.speed * delta;
+      this.velocity.x += this.direction.x * this.speed * delta;
     }
 
     // Calculate world-space movement

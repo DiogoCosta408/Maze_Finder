@@ -97,23 +97,12 @@ async function handleDoorTransition(doorIndex) {
     return;
   }
 
-  // Map the entered door to the "entry direction" in the new room
-  // When entering from North (0), in the new room you came from the "South" direction,
-  // but since South is always solid, we seal the opposite door.
-  // Actually: if player went through North door (index 0), in the new room
-  // they emerged from the South side. The South wall is always solid already.
-  // But for East/West transitions, we need to seal the opposite wall.
-  // Let's map: 0=North→in new room came from South (inherently solid, no seal needed),
-  //            1=East→seal West (2), 2=West→seal East (1)
-  const sealMap = { 0: -1, 1: 2, 2: 1 };
-  const enteredFrom = sealMap[doorIndex] !== undefined ? sealMap[doorIndex] : -1;
-
   // Reset player position
   playerController.resetPosition(0, 3);
   interactionManager.clearInteractables();
 
   // Build new room
-  buildRoom(enteredFrom);
+  buildRoom(-1);
 
   // Fade back in
   await uiManager.fadeFromBlack(500);

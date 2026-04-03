@@ -15,6 +15,7 @@ export class GameManager {
     // Length determines how many rooms deep the target is (1-3).
     this.winningPath = [];
     this.currentDepth = 0;
+    this.onWinningPath = true;
   }
 
   /**
@@ -29,6 +30,7 @@ export class GameManager {
     }
     this.currentDepth = 0;
     this.doorCount = 0;
+    this.onWinningPath = true;
   }
 
   /**
@@ -36,6 +38,9 @@ export class GameManager {
    * Returns -1 if the target is in the current room.
    */
   getWinningDoorIndex() {
+    if (!this.onWinningPath) {
+      return -1;
+    }
     if (this.currentDepth >= this.winningPath.length) {
       return -1; // Target is in this room
     }
@@ -46,7 +51,7 @@ export class GameManager {
    * Whether the target object should be in the current room.
    */
   isTargetInCurrentRoom() {
-    return this.currentDepth >= this.winningPath.length;
+    return this.onWinningPath && (this.currentDepth >= this.winningPath.length);
   }
 
   /**
@@ -54,6 +59,10 @@ export class GameManager {
    * @param {number} doorIndex — which door the player walked through (0,1,2).
    */
   transitionDoor(doorIndex) {
+    if (this.onWinningPath && doorIndex !== this.winningPath[this.currentDepth]) {
+      this.onWinningPath = false;
+    }
+
     this.doorCount++;
     this.currentDepth++;
     return this.doorCount > this.maxDoors ? 'gameover' : 'playing';
@@ -67,6 +76,7 @@ export class GameManager {
     this.currentDepth = 0;
     this.winningPath = [];
     this.state = 'playing';
+    this.onWinningPath = true;
     this.generateWinningPath();
   }
 

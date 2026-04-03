@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>A-Maze — Bunker Escape</title>
+  <meta name="description" content="Navigate a procedurally generated underground bunker maze. Find the target before you're lost forever." />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- Low-res game canvas -->
+  <canvas id="game-canvas"></canvas>
+
+  <!-- UI Overlay -->
+  <div id="ui-overlay">
+    <!-- Crosshair -->
+    <div id="crosshair">+</div>
+
+    <!-- Interaction prompt -->
+    <div id="interact-prompt" class="hidden">[ Press E ]</div>
+
+    <!-- Door counter HUD -->
+    <div id="hud">
+      <div id="door-counter">Doors: 0 / 3</div>
+    </div>
+
+    <!-- Dialogue box -->
+    <div id="dialogue-box" class="hidden">
+      <div id="dialogue-name"></div>
+      <div id="dialogue-occupation"></div>
+      <hr />
+      <div id="dialogue-text"></div>
+      <div id="dialogue-dismiss">[ Press E to close ]</div>
+    </div>
+
+    <!-- Fade overlay for transitions -->
+    <div id="fade-overlay"></div>
+
+    <!-- Message screen (win/lose) -->
+    <div id="message-screen" class="hidden">
+      <div id="message-text"></div>
+    </div>
+
+    <!-- Start screen -->
+    <div id="start-screen">
+      <div id="start-content">
+        <h1>A-MAZE</h1>
+        <p class="subtitle">Underground Bunker Escape</p>
+        <div class="start-rules">
+          <p>You are trapped in an infinite underground bunker.</p>
+          <p>A <span class="highlight">target object</span> is hidden behind one of the doors.</p>
+          <p>You have <span class="highlight">3 door transitions</span> to find it.</p>
+          <p>Talk to the <span class="highlight">sentinels</span> beside each door for clues.</p>
+        </div>
+        <button id="start-btn">CLICK TO ENTER</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+    }
+  }
+  </script>
+  <script type="module" src="main.js"></script>
+</body>
+</html>

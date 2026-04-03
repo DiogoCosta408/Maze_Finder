@@ -1,0 +1,448 @@
+/**
+ * RoomGenerator.js — Procedural room generation.
+ *
+ * Creates bunker rooms with walls, floors, ceilings, doors,
+ * NPC sentinel cubes, and the target object sphere.
+ */
+
+import * as THREE from 'three';
+import { generateDialogues } from './dialogue.js';
+
+// Room dimensions
+const ROOM_SIZE = 10;
+const WALL_HEIGHT = 3.5;
+const WALL_THICKNESS = 0.3;
+const DOOR_WIDTH = 1.8;
+const DOOR_HEIGHT = 2.6;
+
+// Door positions: North (0), East (1), West (2)
+// North = -Z, East = +X, West = -X
+const DOOR_CONFIGS = [
+  { name: 'North', axis: 'z', sign: -1, wallAxis: 'x', pos: new THREE.Vector3(0, 0, -ROOM_SIZE / 2) },
+  { name: 'East',  axis: 'x', sign: +1, wallAxis: 'z', pos: new THREE.Vector3(ROOM_SIZE / 2, 0, 0) },
+  { name: 'West',  axis: 'x', sign: -1, wallAxis: 'z', pos: new THREE.Vector3(-ROOM_SIZE / 2, 0, 0) },
+];
+
+/**
+ * Create a procedural texture for the material (used for walls/floor/ceiling).
+ */
+function createBunkerTexture(baseColor, variation, size = 64) {
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+
+  // Base fill
+  ctx.fillStyle = baseColor;
+  ctx.fillRect(0, 0, size, size);
+
+  // Add noise/grime
+  for (let i = 0; i < size * size * 0.3; i++) {
+    const x = Math.floor(Math.random() * size);
+    const y = Math.floor(Math.random() * size);
+    const brightness = Math.floor(Math.random() * variation) - variation / 2;
+    const r = parseInt(baseColor.slice(1, 3), 16) + brightness;
+    const g = parseInt(baseColor.slice(3, 5), 16) + brightness;
+    const b = parseInt(baseColor.slice(5, 7), 16) + brightness;
+    ctx.fillStyle = `rgb(${Math.max(0, Math.min(255, r))},${Math.max(0, Math.min(255, g))},${Math.max(0, Math.min(255, b))})`;
+    ctx.fillRect(x, y, 1, 1);
+  }
+
+  // Add some rust streaks
+  for (let i = 0; i < 3; i++) {
+    const sx = Math.floor(Math.random() * size);
+    const sy = Math.floor(Math.random() * size);
+    ctx.fillStyle = `rgba(${100 + Math.random() * 60}, ${40 + Math.random() * 30}, ${10 + Math.random() * 20}, 0.3)`;
+    ctx.fillRect(sx, sy, 1 + Math.random() * 4, 1 + Math.random() * 8);
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.magFilter = THREE.NearestFilter;
+  texture.minFilter = THREE.NearestFilter;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  return texture;
+}
+
+export class RoomGenerator {
+  constructor(scene) {
+    this.scene = scene;
+    this.currentRoomGroup = null;
+    this.colliders = [];       // Wall meshes for collision
+    this.doorTriggers = [];    // { mesh, doorIndex }
+    this.interactables = [];   // { mesh, data, type }
+    this.lights = [];
+  }
+
+  /**
+   * Build materials for the room.
+   */
+  _createMaterials() {
+    return {
+      wall: new THREE.MeshLambertMaterial({ map: createBunkerTexture('#4a4540', 20) }),
+      floor: new THREE.MeshLambertMaterial({ map: createBunkerTexture('#3a3530', 15) }),
+      ceiling: new THREE.MeshLambertMaterial({ map: createBunkerTexture('#353028', 12) }),
+      door: new THREE.MeshLambertMaterial({ color: 0x2a2520, emissive: 0x0a0805 }),
+      doorFrame: new THREE.MeshLambertMaterial({ color: 0x5a4a35 }),
+      sentinel: new THREE.MeshLambertMaterial({ color: 0x8a7a5a, emissive: 0x2a2010 }),
+      target: new THREE.MeshLambertMaterial({ color: 0x40e870, emissive: 0x10a030 }),
+    };
+  }
+
+  /**
+   * Clear the current room from the scene.
+   */
+  clearRoom() {
+    if (this.currentRoomGroup) {
+      this.scene.remove(this.currentRoomGroup);
+      this.currentRoomGroup.traverse((child) => {
+        if (child.geometry) child.geometry.dispose();
+        if (child.material) {
+          if (child.material.map) child.material.map.dispose();
+          child.material.dispose();
+        }
+      });
+    }
+
+    // Remove lights
+    this.lights.forEach((l) => this.scene.remove(l));
+    this.lights = [];
+
+    this.currentRoomGroup = null;
+    this.colliders = [];
+    this.doorTriggers = [];
+    this.interactables = [];
+  }
+
+  /**
+   * Generate a new room.
+   *
+   * @param {number} winningDoorIndex — index of the correct door (0,1,2) or -1 if target is here.
+   * @param {boolean} hasTarget — whether the target sphere should be placed in this room.
+   * @param {number} enteredFrom — door index the player entered from (-1 for first room). That wall becomes solid.
+   * @returns {{ colliders, doorTriggers, interactables }}
+   */
+  generateRoom(winningDoorIndex, hasTarget, enteredFrom = -1) {
+    this.clearRoom();
+
+    const group = new THREE.Group();
+    const mats = this._createMaterials();
+
+    // ===== FLOOR =====
+    const floorGeo = new THREE.PlaneGeometry(ROOM_SIZE, ROOM_SIZE);
+    const floor = new THREE.Mesh(floorGeo, mats.floor);
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.y = 0;
+    group.add(floor);
+
+    // ===== CEILING =====
+    const ceilGeo = new THREE.PlaneGeometry(ROOM_SIZE, ROOM_SIZE);
+    const ceil = new THREE.Mesh(ceilGeo, mats.ceiling);
+    ceil.rotation.x = Math.PI / 2;
+    ceil.position.y = WALL_HEIGHT;
+    group.add(ceil);
+
+    // ===== SOLID SOUTH WALL (always solid — no backtracking) =====
+    const southWall = this._createSolidWall(ROOM_SIZE, WALL_HEIGHT, WALL_THICKNESS, mats.wall);
+    southWall.position.set(0, WALL_HEIGHT / 2, ROOM_SIZE / 2);
+    group.add(southWall);
+    this.colliders.push(southWall);
+
+    // ===== DOOR WALLS (North, East, West) =====
+    for (let i = 0; i < 3; i++) {
+      const config = DOOR_CONFIGS[i];
+
+      // Determine the opposite mapping: if we entered from door i, it should be the "back" wall.
+      // For the first room, enteredFrom is -1 (South wall), so no door is blocked.
+      // When entering from a door, that door on the opposite side becomes the south wall.
+      // Actually, the design says South is always solid. So we always have 3 doors (N,E,W).
+      // But when transitioning, the door they came from should be sealed.
+      const isSealed = (i === enteredFrom);
+
+      if (isSealed) {
+        // Make this wall solid (sealed behind the player)
+        const wall = this._createSolidWallForDoor(config, mats.wall);
+        group.add(wall);
+        this.colliders.push(wall);
+      } else {
+        // Wall with door opening
+        const { wallParts, doorMesh, frameParts } = this._createDoorWall(config, mats);
+        wallParts.forEach((w) => { group.add(w); this.colliders.push(w); });
+        frameParts.forEach((f) => group.add(f));
+        group.add(doorMesh);
+
+        // Door trigger zone (invisible, for detecting player walking through)
+        const triggerGeo = new THREE.BoxGeometry(DOOR_WIDTH, DOOR_HEIGHT, 0.8);
+        const triggerMat = new THREE.MeshBasicMaterial({ visible: false });
+        const trigger = new THREE.Mesh(triggerGeo, triggerMat);
+
+        if (config.axis === 'z') {
+          trigger.position.set(config.pos.x, DOOR_HEIGHT / 2, config.pos.z * 0.95);
+        } else {
+          trigger.position.set(config.pos.x * 0.95, DOOR_HEIGHT / 2, config.pos.z);
+        }
+        group.add(trigger);
+        this.doorTriggers.push({ mesh: trigger, doorIndex: i });
+      }
+    }
+
+    // ===== DIALOGUES =====
+    const dialogues = generateDialogues(winningDoorIndex, hasTarget);
+
+    // ===== SENTINELS (NPCs) next to each non-sealed door =====
+    let dialogueIdx = 0;
+    for (let i = 0; i < 3; i++) {
+      const isSealed = (i === enteredFrom);
+      if (isSealed) continue;
+
+      const config = DOOR_CONFIGS[i];
+      const sentinel = this._createSentinel(config, mats.sentinel);
+      group.add(sentinel);
+
+      if (dialogueIdx < dialogues.length) {
+        this.interactables.push({
+          mesh: sentinel,
+          data: dialogues[dialogueIdx],
+          type: 'npc',
+        });
+        dialogueIdx++;
+      }
+    }
+
+    // ===== TARGET OBJECT =====
+    if (hasTarget) {
+      const targetGeo = new THREE.SphereGeometry(0.35, 8, 8);
+      const target = new THREE.Mesh(targetGeo, mats.target);
+      // Place in a random-ish spot in the room
+      target.position.set(
+        (Math.random() - 0.5) * 4,
+        0.8 + Math.random() * 0.5,
+        (Math.random() - 0.5) * 4
+      );
+      group.add(target);
+
+      // Target light
+      const targetLight = new THREE.PointLight(0x40e870, 1.5, 5);
+      targetLight.position.copy(target.position);
+      targetLight.position.y += 0.5;
+      group.add(targetLight);
+
+      this.interactables.push({
+        mesh: target,
+        data: { name: 'TARGET', occupation: 'Unknown Object', dialogue: 'A strange, pulsating sphere. This must be it.' },
+        type: 'target',
+      });
+    }
+
+    // ===== LIGHTING =====
+    // Central dim point light
+    const centerLight = new THREE.PointLight(0xd4a050, 0.8, ROOM_SIZE * 1.2);
+    centerLight.position.set(0, WALL_HEIGHT - 0.3, 0);
+    this.scene.add(centerLight);
+    this.lights.push(centerLight);
+
+    // Ambient fill
+    const ambient = new THREE.AmbientLight(0x1a1510, 0.6);
+    this.scene.add(ambient);
+    this.lights.push(ambient);
+
+    // Small lights near each door
+    for (let i = 0; i < 3; i++) {
+      if (i === enteredFrom) continue;
+      const config = DOOR_CONFIGS[i];
+      const dLight = new THREE.PointLight(0xa08040, 0.4, 4);
+      const lx = config.pos.x * 0.85;
+      const lz = config.pos.z * 0.85;
+      dLight.position.set(lx, WALL_HEIGHT - 0.5, lz);
+      this.scene.add(dLight);
+      this.lights.push(dLight);
+    }
+
+    this.scene.add(group);
+    this.currentRoomGroup = group;
+
+    return {
+      colliders: this.colliders,
+      doorTriggers: this.doorTriggers,
+      interactables: this.interactables,
+    };
+  }
+
+  // ===== HELPER: Solid wall =====
+  _createSolidWall(width, height, depth, material) {
+    const geo = new THREE.BoxGeometry(width, height, depth);
+    return new THREE.Mesh(geo, material);
+  }
+
+  // ===== HELPER: Solid wall at a door position =====
+  _createSolidWallForDoor(config, material) {
+    const isZ = config.axis === 'z';
+    const w = isZ ? ROOM_SIZE : WALL_THICKNESS;
+    const h = WALL_HEIGHT;
+    const d = isZ ? WALL_THICKNESS : ROOM_SIZE;
+    const geo = new THREE.BoxGeometry(w, h, d);
+    const wall = new THREE.Mesh(geo, material);
+    wall.position.set(config.pos.x, h / 2, config.pos.z);
+    return wall;
+  }
+
+  // ===== HELPER: Wall with door opening =====
+  _createDoorWall(config, mats) {
+    const isZ = config.axis === 'z';
+    const halfRoom = ROOM_SIZE / 2;
+    const halfDoor = DOOR_WIDTH / 2;
+    const wallParts = [];
+    const frameParts = [];
+
+    if (isZ) {
+      // North wall (along X axis) with door hole in center
+      // Left section
+      const leftW = halfRoom - halfDoor;
+      if (leftW > 0.01) {
+        const leftGeo = new THREE.BoxGeometry(leftW, WALL_HEIGHT, WALL_THICKNESS);
+        const left = new THREE.Mesh(leftGeo, mats.wall);
+        left.position.set(-halfRoom + leftW / 2, WALL_HEIGHT / 2, config.pos.z);
+        wallParts.push(left);
+      }
+
+      // Right section
+      const rightW = halfRoom - halfDoor;
+      if (rightW > 0.01) {
+        const rightGeo = new THREE.BoxGeometry(rightW, WALL_HEIGHT, WALL_THICKNESS);
+        const right = new THREE.Mesh(rightGeo, mats.wall);
+        right.position.set(halfRoom - rightW / 2, WALL_HEIGHT / 2, config.pos.z);
+        wallParts.push(right);
+      }
+
+      // Top section (above door)
+      const topH = WALL_HEIGHT - DOOR_HEIGHT;
+      if (topH > 0.01) {
+        const topGeo = new THREE.BoxGeometry(DOOR_WIDTH, topH, WALL_THICKNESS);
+        const top = new THREE.Mesh(topGeo, mats.wall);
+        top.position.set(0, DOOR_HEIGHT + topH / 2, config.pos.z);
+        wallParts.push(top);
+      }
+
+      // Door frame strips
+      const frameThick = 0.08;
+      const leftFrame = new THREE.Mesh(
+        new THREE.BoxGeometry(frameThick, DOOR_HEIGHT, WALL_THICKNESS + 0.05),
+        mats.doorFrame
+      );
+      leftFrame.position.set(-halfDoor, DOOR_HEIGHT / 2, config.pos.z);
+      frameParts.push(leftFrame);
+
+      const rightFrame = new THREE.Mesh(
+        new THREE.BoxGeometry(frameThick, DOOR_HEIGHT, WALL_THICKNESS + 0.05),
+        mats.doorFrame
+      );
+      rightFrame.position.set(halfDoor, DOOR_HEIGHT / 2, config.pos.z);
+      frameParts.push(rightFrame);
+
+      const topFrame = new THREE.Mesh(
+        new THREE.BoxGeometry(DOOR_WIDTH + frameThick * 2, frameThick, WALL_THICKNESS + 0.05),
+        mats.doorFrame
+      );
+      topFrame.position.set(0, DOOR_HEIGHT, config.pos.z);
+      frameParts.push(topFrame);
+
+    } else {
+      // East or West wall (along Z axis) with door hole in center
+      const leftW = halfRoom - halfDoor;
+      if (leftW > 0.01) {
+        const leftGeo = new THREE.BoxGeometry(WALL_THICKNESS, WALL_HEIGHT, leftW);
+        const left = new THREE.Mesh(leftGeo, mats.wall);
+        left.position.set(config.pos.x, WALL_HEIGHT / 2, -halfRoom + leftW / 2);
+        wallParts.push(left);
+      }
+
+      const rightW = halfRoom - halfDoor;
+      if (rightW > 0.01) {
+        const rightGeo = new THREE.BoxGeometry(WALL_THICKNESS, WALL_HEIGHT, rightW);
+        const right = new THREE.Mesh(rightGeo, mats.wall);
+        right.position.set(config.pos.x, WALL_HEIGHT / 2, halfRoom - rightW / 2);
+        wallParts.push(right);
+      }
+
+      const topH = WALL_HEIGHT - DOOR_HEIGHT;
+      if (topH > 0.01) {
+        const topGeo = new THREE.BoxGeometry(WALL_THICKNESS, topH, DOOR_WIDTH);
+        const top = new THREE.Mesh(topGeo, mats.wall);
+        top.position.set(config.pos.x, DOOR_HEIGHT + topH / 2, 0);
+        wallParts.push(top);
+      }
+
+      // Door frame strips
+      const frameThick = 0.08;
+      const leftFrame = new THREE.Mesh(
+        new THREE.BoxGeometry(WALL_THICKNESS + 0.05, DOOR_HEIGHT, frameThick),
+        mats.doorFrame
+      );
+      leftFrame.position.set(config.pos.x, DOOR_HEIGHT / 2, -halfDoor);
+      frameParts.push(leftFrame);
+
+      const rightFrame = new THREE.Mesh(
+        new THREE.BoxGeometry(WALL_THICKNESS + 0.05, DOOR_HEIGHT, frameThick),
+        mats.doorFrame
+      );
+      rightFrame.position.set(config.pos.x, DOOR_HEIGHT / 2, halfDoor);
+      frameParts.push(rightFrame);
+
+      const topFrame = new THREE.Mesh(
+        new THREE.BoxGeometry(WALL_THICKNESS + 0.05, frameThick, DOOR_WIDTH + frameThick * 2),
+        mats.doorFrame
+      );
+      topFrame.position.set(config.pos.x, DOOR_HEIGHT, 0);
+      frameParts.push(topFrame);
+    }
+
+    // Door mesh (visible darkness beyond)
+    let doorMesh;
+    if (isZ) {
+      const dGeo = new THREE.PlaneGeometry(DOOR_WIDTH, DOOR_HEIGHT);
+      doorMesh = new THREE.Mesh(dGeo, mats.door);
+      doorMesh.position.set(0, DOOR_HEIGHT / 2, config.pos.z + config.sign * 0.01);
+      if (config.sign > 0) doorMesh.rotation.y = Math.PI;
+    } else {
+      const dGeo = new THREE.PlaneGeometry(DOOR_WIDTH, DOOR_HEIGHT);
+      doorMesh = new THREE.Mesh(dGeo, mats.door);
+      doorMesh.position.set(config.pos.x + config.sign * 0.01, DOOR_HEIGHT / 2, 0);
+      doorMesh.rotation.y = config.sign > 0 ? -Math.PI / 2 : Math.PI / 2;
+    }
+
+    return { wallParts, doorMesh, frameParts };
+  }
+
+  // ===== HELPER: Create sentinel NPC cube =====
+  _createSentinel(config, material) {
+    const cubeGeo = new THREE.BoxGeometry(0.5, 0.5, 0.5);
+    const sentinel = new THREE.Mesh(cubeGeo, material);
+
+    // Place to the side of the door
+    const offset = 1.5;
+    if (config.axis === 'z') {
+      sentinel.position.set(offset, 1.2, config.pos.z * 0.8);
+    } else {
+      sentinel.position.set(config.pos.x * 0.8, 1.2, offset);
+    }
+
+    // Give it a slow rotation via userData
+    sentinel.userData.isSentinel = true;
+
+    return sentinel;
+  }
+
+  /**
+   * Animate sentinels (call each frame).
+   */
+  animateSentinels(time) {
+    if (!this.currentRoomGroup) return;
+    this.currentRoomGroup.traverse((child) => {
+      if (child.userData.isSentinel) {
+        child.rotation.y = time * 0.8;
+        child.rotation.x = Math.sin(time * 0.5) * 0.2;
+        child.position.y = 1.2 + Math.sin(time * 1.2) * 0.1;
+      }
+    });
+  }
+}

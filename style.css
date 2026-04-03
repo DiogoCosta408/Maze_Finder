@@ -1,0 +1,278 @@
+/* ===== RESET & BASE ===== */
+*, *::before, *::after {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+@import url('https://fonts.googleapis.com/css2?family=VT323&family=Share+Tech+Mono&display=swap');
+
+body {
+  overflow: hidden;
+  background: #000;
+  font-family: 'VT323', monospace;
+  cursor: none;
+  width: 100vw;
+  height: 100vh;
+}
+
+/* ===== RETRO CANVAS ===== */
+#game-canvas {
+  display: block;
+  width: 100vw;
+  height: 100vh;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+/* ===== UI OVERLAY ===== */
+#ui-overlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 10;
+}
+
+/* ===== CROSSHAIR ===== */
+#crosshair {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  color: #c8b87a;
+  font-size: 28px;
+  font-family: 'Share Tech Mono', monospace;
+  text-shadow: 0 0 4px rgba(200, 184, 122, 0.6);
+  opacity: 0.85;
+  user-select: none;
+}
+
+/* ===== INTERACT PROMPT ===== */
+#interact-prompt {
+  position: absolute;
+  top: 56%;
+  left: 50%;
+  transform: translateX(-50%);
+  color: #e8d98a;
+  font-size: 18px;
+  font-family: 'VT323', monospace;
+  text-shadow: 0 0 6px rgba(232, 217, 138, 0.5);
+  letter-spacing: 2px;
+  animation: promptPulse 1.2s ease-in-out infinite;
+}
+
+@keyframes promptPulse {
+  0%, 100% { opacity: 0.7; }
+  50% { opacity: 1; }
+}
+
+/* ===== HUD ===== */
+#hud {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+}
+
+#door-counter {
+  color: #a89060;
+  font-size: 22px;
+  font-family: 'VT323', monospace;
+  text-shadow: 0 0 8px rgba(168, 144, 96, 0.4);
+  letter-spacing: 1px;
+  background: rgba(0, 0, 0, 0.4);
+  padding: 4px 12px;
+  border: 1px solid rgba(168, 144, 96, 0.25);
+}
+
+/* ===== DIALOGUE BOX ===== */
+#dialogue-box {
+  position: absolute;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(600px, 90vw);
+  background: rgba(20, 16, 10, 0.92);
+  border: 2px solid #6b5a3a;
+  padding: 16px 20px;
+  color: #d4c59a;
+  font-family: 'VT323', monospace;
+  pointer-events: auto;
+  box-shadow:
+    inset 0 0 30px rgba(0, 0, 0, 0.5),
+    0 0 20px rgba(107, 90, 58, 0.2);
+}
+
+#dialogue-box hr {
+  border: none;
+  border-top: 1px solid #5a4a2a;
+  margin: 8px 0;
+}
+
+#dialogue-name {
+  font-size: 24px;
+  color: #e8c86a;
+  text-shadow: 0 0 6px rgba(232, 200, 106, 0.3);
+  margin-bottom: 2px;
+}
+
+#dialogue-occupation {
+  font-size: 16px;
+  color: #8a7a5a;
+  font-style: italic;
+  margin-bottom: 4px;
+}
+
+#dialogue-text {
+  font-size: 20px;
+  line-height: 1.4;
+  color: #c8b87a;
+  min-height: 40px;
+}
+
+#dialogue-dismiss {
+  text-align: right;
+  font-size: 14px;
+  color: #6b5a3a;
+  margin-top: 8px;
+  animation: promptPulse 1.5s ease-in-out infinite;
+}
+
+/* ===== FADE OVERLAY ===== */
+#fade-overlay {
+  position: absolute;
+  inset: 0;
+  background: #000;
+  opacity: 0;
+  transition: opacity 0.6s ease;
+  pointer-events: none;
+}
+
+#fade-overlay.active {
+  opacity: 1;
+}
+
+/* ===== MESSAGE SCREEN ===== */
+#message-screen {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.95);
+}
+
+#message-text {
+  color: #a89060;
+  font-size: 28px;
+  font-family: 'VT323', monospace;
+  text-align: center;
+  letter-spacing: 3px;
+  text-shadow: 0 0 12px rgba(168, 144, 96, 0.4);
+  line-height: 1.6;
+  animation: textFlicker 3s ease-in-out infinite;
+}
+
+@keyframes textFlicker {
+  0%, 100% { opacity: 0.9; }
+  50% { opacity: 1; }
+  25%, 75% { opacity: 0.85; }
+}
+
+/* ===== START SCREEN ===== */
+#start-screen {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(ellipse at center, #1a1510 0%, #0a0804 70%, #000 100%);
+  pointer-events: auto;
+}
+
+#start-content {
+  text-align: center;
+  max-width: 500px;
+  padding: 40px;
+}
+
+#start-content h1 {
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 72px;
+  color: #c8a040;
+  letter-spacing: 16px;
+  text-shadow:
+    0 0 20px rgba(200, 160, 64, 0.4),
+    0 0 60px rgba(200, 160, 64, 0.15);
+  margin-bottom: 8px;
+  animation: titleGlow 3s ease-in-out infinite;
+}
+
+@keyframes titleGlow {
+  0%, 100% { text-shadow: 0 0 20px rgba(200,160,64,0.4), 0 0 60px rgba(200,160,64,0.15); }
+  50% { text-shadow: 0 0 30px rgba(200,160,64,0.6), 0 0 80px rgba(200,160,64,0.25); }
+}
+
+.subtitle {
+  font-family: 'VT323', monospace;
+  font-size: 18px;
+  color: #6b5a3a;
+  letter-spacing: 4px;
+  margin-bottom: 32px;
+  text-transform: uppercase;
+}
+
+.start-rules {
+  margin-bottom: 32px;
+}
+
+.start-rules p {
+  font-family: 'VT323', monospace;
+  font-size: 18px;
+  color: #8a7a5a;
+  line-height: 1.8;
+}
+
+.highlight {
+  color: #e8c86a;
+  text-shadow: 0 0 4px rgba(232, 200, 106, 0.3);
+}
+
+#start-btn {
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 20px;
+  color: #c8a040;
+  background: transparent;
+  border: 2px solid #6b5a3a;
+  padding: 12px 36px;
+  cursor: pointer;
+  letter-spacing: 4px;
+  transition: all 0.3s ease;
+  pointer-events: auto;
+}
+
+#start-btn:hover {
+  background: rgba(200, 160, 64, 0.1);
+  border-color: #c8a040;
+  box-shadow: 0 0 20px rgba(200, 160, 64, 0.2);
+}
+
+/* ===== UTILITY ===== */
+.hidden {
+  display: none !important;
+}
+
+/* ===== SCANLINE EFFECT ===== */
+#ui-overlay::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(
+    0deg,
+    transparent,
+    transparent 2px,
+    rgba(0, 0, 0, 0.08) 2px,
+    rgba(0, 0, 0, 0.08) 4px
+  );
+  pointer-events: none;
+  z-index: 100;
+}

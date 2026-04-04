@@ -39,9 +39,10 @@ const DOOR_LABELS = ['North', 'East', 'West'];
  *
  * @param {number} winningDoorIndex - The index (0=North,1=East,2=West) of the correct door (or -1 if target is in this room).
  * @param {boolean} targetInRoom - True if the target object is in the current room.
+ * @param {number} cursedDoorIndex - The index of the cursed door if in Room 2 (or -1).
  * @returns {Array<{name: string, occupation: string, dialogue: string}>}
  */
-export function generateDialogues(winningDoorIndex, targetInRoom) {
+export function generateDialogues(winningDoorIndex, targetInRoom, cursedDoorIndex = -1) {
   // Shuffle profiles to pick 3 random ones
   const shuffled = [...SENTINEL_PROFILES].sort(() => Math.random() - 0.5);
   const chosen = shuffled.slice(0, 3);
@@ -70,6 +71,13 @@ export function generateDialogues(winningDoorIndex, targetInRoom) {
         `If I could still walk, I'd go ${DOOR_LABELS[i]}. The readings are... promising.`,
       ];
       dialogue = positiveHints[Math.floor(Math.random() * positiveHints.length)];
+    } else if (i === cursedDoorIndex) {
+      // Cursed door horror dialogue
+      const horrorHints = [
+        `DO NOT open the ${DOOR_LABELS[i]} door! It's looking at us!`,
+        `It is watching... through the ${DOOR_LABELS[i]} door... please, I beg you, turn back!`
+      ];
+      dialogue = horrorHints[Math.floor(Math.random() * horrorHints.length)];
     } else {
       // This sentinel is next to a wrong door — give a negative hint
       const wrongDoorLabel = DOOR_LABELS[i];

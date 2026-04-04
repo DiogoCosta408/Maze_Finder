@@ -1,12 +1,15 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>A-Maze — Bunker Escape</title>
-  <meta name="description" content="Navigate a procedurally generated underground bunker maze. Find the target before you're lost forever." />
+  <meta name="description"
+    content="Navigate a procedurally generated underground bunker maze. Find the target before you're lost forever." />
   <link rel="stylesheet" href="style.css" />
 </head>
+
 <body>
   <!-- Low-res game canvas -->
   <canvas id="game-canvas"></canvas>
@@ -41,6 +44,15 @@
       <div id="message-text"></div>
     </div>
 
+    <!-- Eldritch text overlay -->
+    <div id="eldritch-text" class="hidden"></div>
+
+    <!-- Eyelids overlay -->
+    <div id="eyelids">
+      <div class="lid top"></div>
+      <div class="lid bottom"></div>
+    </div>
+
     <!-- Start screen -->
     <div id="start-screen">
       <div id="start-content">
@@ -67,4 +79,5 @@
   </script>
   <script type="module" src="main.js"></script>
 </body>
+
 </html>

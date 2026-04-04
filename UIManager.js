@@ -14,6 +14,8 @@ export class UIManager {
     this.fadeOverlay = document.getElementById('fade-overlay');
     this.messageScreen = document.getElementById('message-screen');
     this.messageText = document.getElementById('message-text');
+    this.eldritchText = document.getElementById('eldritch-text');
+    this.eyelids = document.getElementById('eyelids');
     this.startScreen = document.getElementById('start-screen');
     this.doorCounter = document.getElementById('door-counter');
 
@@ -52,6 +54,26 @@ export class UIManager {
    */
   updateDoorCounter(count, max) {
     this.doorCounter.textContent = `Doors: ${count} / ${max}`;
+  }
+
+  /**
+   * Screen overlay effects for Eldritch mode
+   */
+  showEldritchText(text) {
+    this.eldritchText.textContent = text;
+    this.eldritchText.classList.remove('hidden');
+  }
+
+  hideEldritchText() {
+    this.eldritchText.classList.add('hidden');
+  }
+
+  closeEyelids(durationMs = 1500) {
+    this.eyelids.classList.add('active');
+  }
+
+  openEyelids() {
+    this.eyelids.classList.remove('active');
   }
 
   /**

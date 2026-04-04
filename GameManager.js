@@ -16,6 +16,7 @@ export class GameManager {
     this.winningPath = [];
     this.currentDepth = 0;
     this.onWinningPath = true;
+    this.cursedDoorIndex = -1;
   }
 
   /**
@@ -23,7 +24,8 @@ export class GameManager {
    * The target is placed 1–3 rooms deep.
    */
   generateWinningPath() {
-    const depth = Math.floor(Math.random() * 3) + 1; // 1, 2, or 3
+    // Ensure depth is at least 2 so Room 2 always has doors to pick from.
+    const depth = Math.floor(Math.random() * 2) + 2; // 2 or 3
     this.winningPath = [];
     for (let i = 0; i < depth; i++) {
       this.winningPath.push(Math.floor(Math.random() * 3)); // 0, 1, or 2
@@ -31,6 +33,10 @@ export class GameManager {
     this.currentDepth = 0;
     this.doorCount = 0;
     this.onWinningPath = true;
+
+    // The cursed door will appear in Room 3 (doorCount = 2) if the player is off path.
+    // It can be any random door index.
+    this.cursedDoorIndex = Math.floor(Math.random() * 3);
   }
 
   /**
@@ -59,6 +65,11 @@ export class GameManager {
    * @param {number} doorIndex — which door the player walked through (0,1,2).
    */
   transitionDoor(doorIndex) {
+    if (this.doorCount === 2 && !this.onWinningPath && doorIndex === this.cursedDoorIndex) {
+      this.state = 'cursed';
+      return 'cursed';
+    }
+
     if (this.onWinningPath && doorIndex !== this.winningPath[this.currentDepth]) {
       this.onWinningPath = false;
     }
@@ -77,6 +88,7 @@ export class GameManager {
     this.winningPath = [];
     this.state = 'playing';
     this.onWinningPath = true;
+    this.cursedDoorIndex = -1;
     this.generateWinningPath();
   }
 

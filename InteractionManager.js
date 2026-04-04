@@ -41,6 +41,9 @@ export class InteractionManager {
         } else if (this.currentTarget.type === 'target') {
           // Player found the target!
           if (this.onTargetFound) this.onTargetFound();
+        } else if (this.currentTarget.type === 'cursed_target') {
+          // Player interacted with the cursed orb
+          if (this.onCursedTargetFound) this.onCursedTargetFound();
         }
       }
     });

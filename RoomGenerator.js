@@ -19,8 +19,8 @@ const DOOR_HEIGHT = 2.6;
 // North = -Z, East = +X, West = -X
 const DOOR_CONFIGS = [
   { name: 'North', axis: 'z', sign: -1, wallAxis: 'x', pos: new THREE.Vector3(0, 0, -ROOM_SIZE / 2) },
-  { name: 'East',  axis: 'x', sign: +1, wallAxis: 'z', pos: new THREE.Vector3(ROOM_SIZE / 2, 0, 0) },
-  { name: 'West',  axis: 'x', sign: -1, wallAxis: 'z', pos: new THREE.Vector3(-ROOM_SIZE / 2, 0, 0) },
+  { name: 'East', axis: 'x', sign: +1, wallAxis: 'z', pos: new THREE.Vector3(ROOM_SIZE / 2, 0, 0) },
+  { name: 'West', axis: 'x', sign: -1, wallAxis: 'z', pos: new THREE.Vector3(-ROOM_SIZE / 2, 0, 0) },
 ];
 
 /**
@@ -120,9 +120,10 @@ export class RoomGenerator {
    * @param {number} winningDoorIndex — index of the correct door (0,1,2) or -1 if target is here.
    * @param {boolean} hasTarget — whether the target sphere should be placed in this room.
    * @param {number} enteredFrom — door index the player entered from (-1 for first room). That wall becomes solid.
+   * @param {number} cursedDoorIndex - Cursed door to render the special sentinel logic for.
    * @returns {{ colliders, doorTriggers, interactables }}
    */
-  generateRoom(winningDoorIndex, hasTarget, enteredFrom = -1) {
+  generateRoom(winningDoorIndex, hasTarget, enteredFrom = -1, cursedDoorIndex = -1) {
     this.clearRoom();
 
     const group = new THREE.Group();
@@ -187,7 +188,7 @@ export class RoomGenerator {
     }
 
     // ===== DIALOGUES =====
-    const dialogues = generateDialogues(winningDoorIndex, hasTarget);
+    const dialogues = generateDialogues(winningDoorIndex, hasTarget, cursedDoorIndex);
 
     // ===== SENTINELS (NPCs) next to each non-sealed door =====
     let dialogueIdx = 0;
@@ -196,7 +197,12 @@ export class RoomGenerator {
       if (isSealed) continue;
 
       const config = DOOR_CONFIGS[i];
-      const sentinel = this._createSentinel(config, mats.sentinel);
+      const isCursedSentinel = (i === cursedDoorIndex);
+      const sentinelMat = isCursedSentinel
+        ? new THREE.MeshLambertMaterial({ color: 0x6a2020, emissive: 0x300000 })
+        : mats.sentinel;
+
+      const sentinel = this._createSentinel(config, sentinelMat);
       group.add(sentinel);
 
       if (dialogueIdx < dialogues.length) {
@@ -272,6 +278,95 @@ export class RoomGenerator {
   _createSolidWall(width, height, depth, material) {
     const geo = new THREE.BoxGeometry(width, height, depth);
     return new THREE.Mesh(geo, material);
+  }
+
+  generateCursedRoom() {
+    this.clearRoom();
+    const group = new THREE.Group();
+    const mats = this._createMaterials();
+
+    // ===== FLOOR =====
+    const floorGeo = new THREE.PlaneGeometry(ROOM_SIZE, ROOM_SIZE);
+    const floor = new THREE.Mesh(floorGeo, mats.floor);
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.y = 0;
+    group.add(floor);
+
+    // ===== CEILING =====
+    const ceilGeo = new THREE.PlaneGeometry(ROOM_SIZE, ROOM_SIZE);
+    const ceil = new THREE.Mesh(ceilGeo, mats.ceiling);
+    ceil.rotation.x = Math.PI / 2;
+    ceil.position.y = WALL_HEIGHT;
+    group.add(ceil);
+
+    // ===== SOLID WALLS (4 sides) =====
+    const wallPositions = [
+      { axis: 'z', pos: new THREE.Vector3(0, 0, -ROOM_SIZE / 2) },
+      { axis: 'x', pos: new THREE.Vector3(ROOM_SIZE / 2, 0, 0) },
+      { axis: 'x', pos: new THREE.Vector3(-ROOM_SIZE / 2, 0, 0) },
+      { axis: 'z', pos: new THREE.Vector3(0, 0, ROOM_SIZE / 2) }
+    ];
+
+    wallPositions.forEach(config => {
+      const isZ = config.axis === 'z';
+      const w = isZ ? ROOM_SIZE : WALL_THICKNESS;
+      const h = WALL_HEIGHT;
+      const d = isZ ? WALL_THICKNESS : ROOM_SIZE;
+      const geo = new THREE.BoxGeometry(w, h, d);
+      const wall = new THREE.Mesh(geo, mats.wall);
+      wall.position.set(config.pos.x, h / 2, config.pos.z);
+      group.add(wall);
+      this.colliders.push(wall);
+    });
+
+    // ===== CURSED TARGET =====
+    const targetGeo = new THREE.SphereGeometry(0.35, 8, 8);
+    const cursedMat = new THREE.MeshLambertMaterial({ color: 0xff0000, emissive: 0xff3300 });
+    const target = new THREE.Mesh(targetGeo, cursedMat);
+    target.position.set(0, 1.2, 0);
+    target.userData.isCursedTarget = true;
+    group.add(target);
+
+    // Red light
+    const targetLight = new THREE.PointLight(0xff0000, 2.5, 8);
+    targetLight.position.copy(target.position);
+    group.add(targetLight);
+
+    this.interactables.push({
+      mesh: target,
+      data: { name: '???', occupation: '...', dialogue: 'It pulses with an unnatural, violent energy.' },
+      type: 'cursed_target'
+    });
+
+    // Central dim point light
+    const centerLight = new THREE.PointLight(0xd4a050, 0.4, ROOM_SIZE * 1.2);
+    centerLight.position.set(0, WALL_HEIGHT - 0.3, 0);
+    this.scene.add(centerLight);
+    this.lights.push(centerLight);
+
+    const ambient = new THREE.AmbientLight(0x1a1510, 0.4);
+    this.scene.add(ambient);
+    this.lights.push(ambient);
+
+    this.scene.add(group);
+    this.currentRoomGroup = group;
+
+    return {
+      colliders: this.colliders,
+      doorTriggers: this.doorTriggers,
+      interactables: this.interactables,
+    };
+  }
+
+  animateCursedTarget(time) {
+    if (!this.currentRoomGroup) return;
+    this.currentRoomGroup.traverse((child) => {
+      if (child.userData.isCursedTarget) {
+        child.rotation.y = time * 5.0; // spinning fast
+        child.rotation.x = time * 3.0;
+        child.position.y = 1.2 + Math.sin(time * 10) * 0.2; // jittery
+      }
+    });
   }
 
   // ===== HELPER: Solid wall at a door position =====

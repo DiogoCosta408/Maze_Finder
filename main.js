@@ -6,10 +6,10 @@
  */
 
 import * as THREE from 'three';
-import { GameManager } from './GameManager.js';
+import { GameManager } from './GameManager.js?v=2';
 import { PlayerController } from './PlayerController.js?v=2';
-import { RoomGenerator } from './RoomGenerator.js?v=2';
-import { InteractionManager } from './InteractionManager.js';
+import { RoomGenerator } from './RoomGenerator.js?v=3';
+import { InteractionManager } from './InteractionManager.js?v=2';
 import { UIManager } from './UIManager.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
@@ -57,23 +57,31 @@ function buildRoom(enteredFrom = -1) {
   const hasTarget = gameManager.isTargetInCurrentRoom();
 
   const isCursed = gameManager.state === 'cursed';
+  const isPersistence = gameManager.state === 'persistence';
   let colliders, doorTriggers, interactables;
 
-  if (isCursed) {
+  if (isPersistence) {
+    // Render the sealed persistence room
+    ({ colliders, doorTriggers, interactables } = roomGenerator.generatePersistenceRoom());
+  } else if (isCursed) {
     // Render the special cursed room
     ({ colliders, doorTriggers, interactables } = roomGenerator.generateCursedRoom());
   } else {
-    // Only pass cursed idx if doorCount === 2 and we're off the winning path
-    const cursedIdx = (gameManager.doorCount === 2 && !gameManager.onWinningPath)
+    // Only pass cursed idx if doorCount === 3 and we're off the winning path (Room 4 = last chance)
+    const cursedIdx = (gameManager.doorCount === 3 && !gameManager.onWinningPath)
       ? gameManager.cursedDoorIndex
       : -1;
+
+    // Check persistence door for visual hint
+    const persistenceIdx = gameManager.getPersistenceDoorIndex();
 
     // Render normal room
     ({ colliders, doorTriggers, interactables } = roomGenerator.generateRoom(
       winDoor,
       hasTarget,
       enteredFrom,
-      cursedIdx
+      cursedIdx,
+      persistenceIdx
     ));
   }
 
@@ -195,6 +203,10 @@ interactionManager.onTargetFound = () => {
 
 interactionManager.onCursedTargetFound = () => {
   handleEldritchSequence();
+};
+
+interactionManager.onPersistenceTargetFound = () => {
+  handlePersistenceSequence();
 };
 
 // ===== ELDRITCH SEQUENCE =====
@@ -388,6 +400,61 @@ async function handleEldritchSequence() {
   restartGame();
 }
 
+// ===== PERSISTENCE SEQUENCE =====
+const desktopOverlay = document.getElementById('desktop-overlay');
+
+async function handlePersistenceSequence() {
+  if (isTransitioning) return;
+  isTransitioning = true;
+  playerController.enabled = false;
+  interactionManager.clearInteractables();
+  uiManager.hidePrompt();
+
+  // Phase 1: Fade to black
+  await uiManager.fadeToBlack(800);
+
+  // Phase 2: Hide game canvas, unlock pointer, show desktop screenshot
+  canvas.style.display = 'none';
+  document.exitPointerLock();
+
+  // Hide the retro scanline filter + HUD so the desktop looks realistic
+  const uiOverlay = document.getElementById('ui-overlay');
+  uiOverlay.style.display = 'none';
+
+  // Show the desktop overlay
+  desktopOverlay.classList.remove('hidden');
+  desktopOverlay.classList.remove('glitch-out');
+
+  // Fade the black overlay out so the desktop is revealed
+  // (fade overlay is hidden since ui-overlay is hidden, so just wait a beat)
+  await sleep(600);
+
+  // Phase 3: Hold for 10 seconds — player sees their "desktop"
+  await sleep(10000);
+
+  // Phase 4: Glitch out transition
+  desktopOverlay.classList.add('glitch-out');
+  await sleep(500); // glitch animation duration
+
+  // Phase 5: Hide desktop, restore game
+  desktopOverlay.classList.add('hidden');
+  desktopOverlay.classList.remove('glitch-out');
+  canvas.style.display = 'block';
+  uiOverlay.style.display = '';
+
+  // Black screen for the message
+  uiManager.fadeOverlay.style.transition = 'none';
+  uiManager.fadeOverlay.classList.add('active');
+
+  // Show the 4th-wall-breaking message
+  uiManager.showMessage("Don't touch that button again.");
+  gameManager.setState('gameover');
+  await sleep(3500);
+  uiManager.hideMessage();
+
+  restartGame();
+}
+
 // ===== START BUTTON =====
 document.getElementById('start-btn').addEventListener('click', () => {
   uiManager.hideStartScreen();
@@ -401,10 +468,16 @@ document.getElementById('start-btn').addEventListener('click', () => {
   }
 });
 
-// Re-lock on click (when pointer is unlocked during gameplay)
+// Re-lock on click (when pointer is unlocked during gameplay or space sequence)
 document.addEventListener('click', () => {
-  if (gameManager.state === 'playing' && !playerController.isLocked) {
-    playerController.lock();
+  if (!playerController.isLocked) {
+    if (gameManager.state === 'playing') {
+      playerController.lock();
+    } else if (gameManager.state === 'cursed' && isOuterSpace) {
+      playerController.lock();
+    } else if (gameManager.state === 'persistence') {
+      playerController.lock();
+    }
   }
 });
 
@@ -446,6 +519,14 @@ function animate() {
       playerController.enabled = !interactionManager.isInteracting && !isTransitioning;
     }
     roomGenerator.animateCursedTarget(elapsed);
+  } else if (gameManager.state === 'persistence') {
+    playerController.update(delta);
+    if (!interactionManager.isInteracting && !isTransitioning) {
+      interactionManager.update();
+    }
+    playerController.enabled = !interactionManager.isInteracting && !isTransitioning;
+    roomGenerator.animatePersistenceTarget(elapsed);
+    roomGenerator.animateSentinels(elapsed);
   }
 
   if (eyesAnim && eyesGroup) {

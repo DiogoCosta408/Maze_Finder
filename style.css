@@ -403,3 +403,50 @@ body {
   pointer-events: none;
   z-index: 100;
 }
+
+/* ===== DESKTOP OVERLAY (Persistence Easter Egg) ===== */
+#desktop-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  background: #000;
+  cursor: default;
+}
+
+#desktop-overlay #desktop-screenshot {
+  display: block;
+  width: 100vw;
+  height: 100vh;
+  object-fit: fill;
+}
+
+#desktop-overlay.glitch-out {
+  animation: desktopGlitch 0.4s steps(3) forwards;
+}
+
+@keyframes desktopGlitch {
+  0% {
+    filter: none;
+    transform: none;
+  }
+  20% {
+    filter: hue-rotate(90deg) contrast(2) brightness(1.5);
+    transform: translate(5px, -3px) scale(1.01);
+  }
+  40% {
+    filter: invert(1) blur(2px);
+    transform: translate(-8px, 4px) skewX(2deg);
+  }
+  60% {
+    filter: saturate(5) hue-rotate(-60deg);
+    transform: translate(3px, 6px) scale(0.99);
+  }
+  80% {
+    filter: brightness(3) contrast(0.5);
+    transform: translate(-2px, -5px) skewY(1deg);
+  }
+  100% {
+    filter: brightness(0);
+    transform: none;
+  }
+}

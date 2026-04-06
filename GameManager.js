@@ -7,7 +7,7 @@
 
 export class GameManager {
   constructor() {
-    this.state = 'start'; // 'start' | 'playing' | 'gameover' | 'win'
+    this.state = 'start'; // 'start' | 'playing' | 'gameover' | 'win' | 'cursed' | 'persistence'
     this.maxDoors = 3;
     this.doorCount = 0;
 
@@ -17,6 +17,9 @@ export class GameManager {
     this.currentDepth = 0;
     this.onWinningPath = true;
     this.cursedDoorIndex = -1;
+
+    // Persistence tracking: records every door the player picks
+    this.doorHistory = [];
   }
 
   /**
@@ -65,6 +68,14 @@ export class GameManager {
    * @param {number} doorIndex — which door the player walked through (0,1,2).
    */
   transitionDoor(doorIndex) {
+    // Persistence check: if ALL previous doors were the same direction
+    // and this 4th door is the persistence door, trigger the persistence event.
+    if (this.doorCount === 3 && this.isPersistent() && doorIndex === this.doorHistory[0]) {
+      this.state = 'persistence';
+      return 'persistence';
+    }
+
+    // Cursed check: if off winning path and picking the cursed door in room 4
     if (this.doorCount === 3 && !this.onWinningPath && doorIndex === this.cursedDoorIndex) {
       this.state = 'cursed';
       return 'cursed';
@@ -74,9 +85,30 @@ export class GameManager {
       this.onWinningPath = false;
     }
 
+    this.doorHistory.push(doorIndex);
     this.doorCount++;
     this.currentDepth++;
     return this.doorCount > this.maxDoors ? 'gameover' : 'playing';
+  }
+
+  /**
+   * Check if the player has been persistent — always picking the same direction.
+   */
+  isPersistent() {
+    if (this.doorHistory.length < 3) return false;
+    const first = this.doorHistory[0];
+    return this.doorHistory.every(d => d === first);
+  }
+
+  /**
+   * Get the persistence door index for room rendering.
+   * Returns the consistent direction if player is persistent and in room 4, else -1.
+   */
+  getPersistenceDoorIndex() {
+    if (this.doorCount === 3 && this.doorHistory.length === 3 && this.isPersistent()) {
+      return this.doorHistory[0];
+    }
+    return -1;
   }
 
   /**
@@ -89,6 +121,7 @@ export class GameManager {
     this.state = 'playing';
     this.onWinningPath = true;
     this.cursedDoorIndex = -1;
+    this.doorHistory = [];
     this.generateWinningPath();
   }
 

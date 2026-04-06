@@ -44,6 +44,9 @@ export class InteractionManager {
         } else if (this.currentTarget.type === 'cursed_target') {
           // Player interacted with the cursed orb
           if (this.onCursedTargetFound) this.onCursedTargetFound();
+        } else if (this.currentTarget.type === 'persistence_target') {
+          // Player interacted with the persistence sphere
+          if (this.onPersistenceTargetFound) this.onPersistenceTargetFound();
         }
       }
     });

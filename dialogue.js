@@ -42,7 +42,7 @@ const DOOR_LABELS = ['North', 'East', 'West'];
  * @param {number} cursedDoorIndex - The index of the cursed door if in Room 2 (or -1).
  * @returns {Array<{name: string, occupation: string, dialogue: string}>}
  */
-export function generateDialogues(winningDoorIndex, targetInRoom, cursedDoorIndex = -1) {
+export function generateDialogues(winningDoorIndex, targetInRoom, cursedDoorIndex = -1, persistenceDoorIndex = -1) {
   // Shuffle profiles to pick 3 random ones
   const shuffled = [...SENTINEL_PROFILES].sort(() => Math.random() - 0.5);
   const chosen = shuffled.slice(0, 3);
@@ -78,6 +78,20 @@ export function generateDialogues(winningDoorIndex, targetInRoom, cursedDoorInde
         `It is watching... through the ${DOOR_LABELS[i]} door... please, I beg you, turn back!`
       ];
       dialogue = horrorHints[Math.floor(Math.random() * horrorHints.length)];
+    } else if (i === cursedDoorIndex && persistenceDoorIndex !== -1 && i === persistenceDoorIndex) {
+      // Edge case: same door is both cursed and persistence — persistence wins visually
+      const persistenceHints = [
+        `You have walked the same path each time... I see persistence in your steps.`,
+        `The blue light rewards those who do not waver.`,
+      ];
+      dialogue = persistenceHints[Math.floor(Math.random() * persistenceHints.length)];
+    } else if (i === persistenceDoorIndex) {
+      const persistenceHints = [
+        `You have walked the same path each time... I see persistence in your steps.`,
+        `The blue light rewards those who do not waver.`,
+        `Consistency... an unusual trait down here. The ${DOOR_LABELS[i]} door remembers you.`,
+      ];
+      dialogue = persistenceHints[Math.floor(Math.random() * persistenceHints.length)];
     } else {
       // This sentinel is next to a wrong door — give a negative hint
       const wrongDoorLabel = DOOR_LABELS[i];

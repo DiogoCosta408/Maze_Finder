@@ -6,7 +6,7 @@
  */
 
 import * as THREE from 'three';
-import { generateDialogues } from './dialogue.js';
+import { generateDialogues } from './dialogue.js?v=2';
 
 // Room dimensions
 const ROOM_SIZE = 10;
@@ -123,7 +123,7 @@ export class RoomGenerator {
    * @param {number} cursedDoorIndex - Cursed door to render the special sentinel logic for.
    * @returns {{ colliders, doorTriggers, interactables }}
    */
-  generateRoom(winningDoorIndex, hasTarget, enteredFrom = -1, cursedDoorIndex = -1) {
+  generateRoom(winningDoorIndex, hasTarget, enteredFrom = -1, cursedDoorIndex = -1, persistenceDoorIndex = -1) {
     this.clearRoom();
 
     const group = new THREE.Group();
@@ -188,7 +188,7 @@ export class RoomGenerator {
     }
 
     // ===== DIALOGUES =====
-    const dialogues = generateDialogues(winningDoorIndex, hasTarget, cursedDoorIndex);
+    const dialogues = generateDialogues(winningDoorIndex, hasTarget, cursedDoorIndex, persistenceDoorIndex);
 
     // ===== SENTINELS (NPCs) next to each non-sealed door =====
     let dialogueIdx = 0;
@@ -198,9 +198,15 @@ export class RoomGenerator {
 
       const config = DOOR_CONFIGS[i];
       const isCursedSentinel = (i === cursedDoorIndex);
-      const sentinelMat = isCursedSentinel
-        ? new THREE.MeshLambertMaterial({ color: 0x6a2020, emissive: 0x300000 })
-        : mats.sentinel;
+      const isPersistenceSentinel = (i === persistenceDoorIndex);
+      let sentinelMat;
+      if (isPersistenceSentinel) {
+        sentinelMat = new THREE.MeshLambertMaterial({ color: 0x2040a0, emissive: 0x001040 });
+      } else if (isCursedSentinel) {
+        sentinelMat = new THREE.MeshLambertMaterial({ color: 0x6a2020, emissive: 0x300000 });
+      } else {
+        sentinelMat = mats.sentinel;
+      }
 
       const sentinel = this._createSentinel(config, sentinelMat);
       group.add(sentinel);
@@ -257,11 +263,19 @@ export class RoomGenerator {
       if (i === enteredFrom) continue;
       const config = DOOR_CONFIGS[i];
       const isCursedDoor = (i === cursedDoorIndex);
-      const dLight = new THREE.PointLight(
-        isCursedDoor ? 0xff2200 : 0xa08040,
-        isCursedDoor ? 0.8 : 0.4,
-        4
-      );
+      const isPersistenceDoor = (i === persistenceDoorIndex);
+      let lightColor, lightIntensity;
+      if (isPersistenceDoor) {
+        lightColor = 0x2255cc;
+        lightIntensity = 0.8;
+      } else if (isCursedDoor) {
+        lightColor = 0xff2200;
+        lightIntensity = 0.8;
+      } else {
+        lightColor = 0xa08040;
+        lightIntensity = 0.4;
+      }
+      const dLight = new THREE.PointLight(lightColor, lightIntensity, 4);
       const lx = config.pos.x * 0.85;
       const lz = config.pos.z * 0.85;
       dLight.position.set(lx, WALL_HEIGHT - 0.5, lz);
@@ -361,6 +375,100 @@ export class RoomGenerator {
       doorTriggers: this.doorTriggers,
       interactables: this.interactables,
     };
+  }
+
+  /**
+   * Generate the sealed persistence room with a static dark blue sphere.
+   */
+  generatePersistenceRoom() {
+    this.clearRoom();
+    const group = new THREE.Group();
+    const mats = this._createMaterials();
+
+    // ===== FLOOR =====
+    const floorGeo = new THREE.PlaneGeometry(ROOM_SIZE, ROOM_SIZE);
+    const floor = new THREE.Mesh(floorGeo, mats.floor);
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.y = 0;
+    group.add(floor);
+
+    // ===== CEILING =====
+    const ceilGeo = new THREE.PlaneGeometry(ROOM_SIZE, ROOM_SIZE);
+    const ceil = new THREE.Mesh(ceilGeo, mats.ceiling);
+    ceil.rotation.x = Math.PI / 2;
+    ceil.position.y = WALL_HEIGHT;
+    group.add(ceil);
+
+    // ===== SOLID WALLS (4 sides) =====
+    const wallPositions = [
+      { axis: 'z', pos: new THREE.Vector3(0, 0, -ROOM_SIZE / 2) },
+      { axis: 'x', pos: new THREE.Vector3(ROOM_SIZE / 2, 0, 0) },
+      { axis: 'x', pos: new THREE.Vector3(-ROOM_SIZE / 2, 0, 0) },
+      { axis: 'z', pos: new THREE.Vector3(0, 0, ROOM_SIZE / 2) }
+    ];
+
+    wallPositions.forEach(config => {
+      const isZ = config.axis === 'z';
+      const w = isZ ? ROOM_SIZE : WALL_THICKNESS;
+      const h = WALL_HEIGHT;
+      const d = isZ ? WALL_THICKNESS : ROOM_SIZE;
+      const geo = new THREE.BoxGeometry(w, h, d);
+      const wall = new THREE.Mesh(geo, mats.wall);
+      wall.position.set(config.pos.x, h / 2, config.pos.z);
+      group.add(wall);
+      this.colliders.push(wall);
+    });
+
+    // ===== PERSISTENCE TARGET — Static dark blue sphere =====
+    const targetGeo = new THREE.SphereGeometry(0.35, 16, 16);
+    const persistenceMat = new THREE.MeshLambertMaterial({ color: 0x1530a0, emissive: 0x0a1860 });
+    const target = new THREE.Mesh(targetGeo, persistenceMat);
+    target.position.set(0, 1.2, 0);
+    target.userData.isPersistenceTarget = true;
+    group.add(target);
+
+    // Deep blue light
+    const targetLight = new THREE.PointLight(0x2255cc, 2.0, 8);
+    targetLight.position.copy(target.position);
+    group.add(targetLight);
+
+    this.interactables.push({
+      mesh: target,
+      data: { name: '???', occupation: '...', dialogue: 'A calm, unwavering sphere. It hums with quiet certainty.' },
+      type: 'persistence_target'
+    });
+
+    // Dim blue ambient
+    const centerLight = new THREE.PointLight(0x1a2050, 0.5, ROOM_SIZE * 1.2);
+    centerLight.position.set(0, WALL_HEIGHT - 0.3, 0);
+    this.scene.add(centerLight);
+    this.lights.push(centerLight);
+
+    const ambient = new THREE.AmbientLight(0x101530, 0.4);
+    this.scene.add(ambient);
+    this.lights.push(ambient);
+
+    this.scene.add(group);
+    this.currentRoomGroup = group;
+
+    return {
+      colliders: this.colliders,
+      doorTriggers: this.doorTriggers,
+      interactables: this.interactables,
+    };
+  }
+
+  /**
+   * Animate the persistence target — gentle emissive pulse, no movement.
+   */
+  animatePersistenceTarget(time) {
+    if (!this.currentRoomGroup) return;
+    this.currentRoomGroup.traverse((child) => {
+      if (child.userData.isPersistenceTarget && child.material) {
+        const pulse = 0.3 + Math.sin(time * 1.5) * 0.15;
+        child.material.emissive.setRGB(pulse * 0.04, pulse * 0.1, pulse * 0.4);
+      }
+    });
   }
 
   animateCursedTarget(time) {

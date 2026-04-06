@@ -34,7 +34,7 @@ export class GameManager {
     this.doorCount = 0;
     this.onWinningPath = true;
 
-    // The cursed door will appear in Room 3 (doorCount = 2) if the player is off path.
+    // The cursed door will appear in Room 4 (doorCount = 3) if the player is off path.
     // It can be any random door index.
     this.cursedDoorIndex = Math.floor(Math.random() * 3);
   }
@@ -65,7 +65,7 @@ export class GameManager {
    * @param {number} doorIndex — which door the player walked through (0,1,2).
    */
   transitionDoor(doorIndex) {
-    if (this.doorCount === 2 && !this.onWinningPath && doorIndex === this.cursedDoorIndex) {
+    if (this.doorCount === 3 && !this.onWinningPath && doorIndex === this.cursedDoorIndex) {
       this.state = 'cursed';
       return 'cursed';
     }

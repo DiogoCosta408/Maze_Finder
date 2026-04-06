@@ -314,7 +314,7 @@ async function handleEldritchSequence() {
     const size = new THREE.Vector3();
     box.getSize(size);
     const maxDim = Math.max(size.x, size.y, size.z);
-    const targetSize = 100000;
+    const targetSize = 1000000;
     const autoScale = maxDim > 0 ? targetSize / maxDim : 450000;
     model.scale.setScalar(autoScale);
     console.log(`[Easter] auto-scale: ${autoScale.toFixed(2)}`);

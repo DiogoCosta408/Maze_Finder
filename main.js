@@ -7,10 +7,11 @@
 
 import * as THREE from 'three';
 import { GameManager } from './GameManager.js';
-import { PlayerController } from './PlayerController.js';
-import { RoomGenerator } from './RoomGenerator.js';
+import { PlayerController } from './PlayerController.js?v=2';
+import { RoomGenerator } from './RoomGenerator.js?v=2';
 import { InteractionManager } from './InteractionManager.js';
 import { UIManager } from './UIManager.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 // ===== CONSTANTS =====
 const RENDER_WIDTH = 320;
@@ -203,71 +204,6 @@ let eyesAnim = false;
 let clockStart = 0;
 let isOuterSpace = false;
 
-function createCreepyEye() {
-  const eye = new THREE.Group();
-
-  // 10x bigger than previous iteration
-  const scleraGeo = new THREE.SphereGeometry(1500, 32, 32);
-  const scleraMat = new THREE.MeshBasicMaterial({ color: 0xddccaa });
-  const sclera = new THREE.Mesh(scleraGeo, scleraMat);
-
-  const irisGeo = new THREE.SphereGeometry(450, 32, 16);
-  const irisMat = new THREE.MeshBasicMaterial({ color: 0xff3300 });
-  const iris = new THREE.Mesh(irisGeo, irisMat);
-  iris.position.z = 1250;
-
-  const pupilGeo = new THREE.SphereGeometry(150, 16, 16);
-  const pupilMat = new THREE.MeshBasicMaterial({ color: 0x000000 });
-  const pupil = new THREE.Mesh(pupilGeo, pupilMat);
-  pupil.position.z = 1600;
-  // Make it a horizontal goat's pupil
-  pupil.scale.set(2.5, 0.4, 1);
-
-  eye.add(sclera);
-  eye.add(iris);
-  eye.add(pupil);
-  return eye;
-}
-
-function createCreepySmile() {
-  const smileGroup = new THREE.Group();
-  const teethCount = 50;
-  const radius = 3800; // smile width will be double the radius
-
-  for (let i = 0; i < teethCount; i++) {
-    let progress = i / (teethCount - 1);
-    let angle = Math.PI - progress * Math.PI;
-
-    // taper sizes at the corners
-    let sizeFactor = Math.sin(progress * Math.PI); // 0 at edges, 1 at center
-
-    const toothGeo = new THREE.ConeGeometry(60 + 40 * sizeFactor, 400 + Math.random() * 500 * sizeFactor, 8);
-    const toothMat = new THREE.MeshBasicMaterial({ color: 0xbbaaaa }); // slightly dirty bone
-
-    // Top teeth
-    const topTooth = new THREE.Mesh(toothGeo, toothMat);
-    topTooth.position.x = Math.cos(angle) * radius;
-    topTooth.position.y = -Math.sin(angle) * (radius * 0.3) - 1200;
-    topTooth.position.z = (Math.random() - 0.5) * 50;
-
-    topTooth.rotation.z = angle - Math.PI / 2 + (Math.random() - 0.5) * 0.2;
-    topTooth.rotation.x = (Math.random() - 0.5) * 0.4;
-    topTooth.rotation.y = (Math.random() - 0.5) * 0.4;
-    smileGroup.add(topTooth);
-
-    // Bottom teeth
-    const bottomTooth = new THREE.Mesh(toothGeo, toothMat);
-    bottomTooth.position.x = Math.cos(angle) * radius;
-    bottomTooth.position.y = -Math.sin(angle) * (radius * 0.4) - 1600;
-    bottomTooth.position.z = (Math.random() - 0.5) * 50;
-    bottomTooth.rotation.z = angle + Math.PI / 2 + (Math.random() - 0.5) * 0.2;
-    bottomTooth.rotation.x = (Math.random() - 0.5) * 0.4;
-    bottomTooth.rotation.y = (Math.random() - 0.5) * 0.4;
-    smileGroup.add(bottomTooth);
-  }
-  return smileGroup;
-}
-
 async function handleEldritchSequence() {
   if (isTransitioning) return;
   isTransitioning = true;
@@ -275,10 +211,19 @@ async function handleEldritchSequence() {
   interactionManager.clearInteractables();
   uiManager.hidePrompt();
 
-  // Start easter egg music for message phase
+  // Pre-load the 3D model while sequence plays out
+  const loader = new GLTFLoader();
+  const easterModelPromise = loader.loadAsync('assets/3D-models/easter_f2.glb').catch(e => {
+    console.error('Failed to load easter model:', e);
+    return null;
+  });
+
+  // Start easter egg music for message phase — fade in over 2s
   const easterAudio = new Audio('assets/easter.mp3');
   easterAudio.loop = true;
+  easterAudio.volume = 0;
   easterAudio.play().catch(e => console.warn('Easter egg audio missing or blocked:', e));
+  fadeInAudio(easterAudio, 2000);
 
   // Phase 1: Blink and close eyelids
   uiManager.closeEyelids();
@@ -298,10 +243,8 @@ async function handleEldritchSequence() {
   uiManager.hideEldritchText();
   eldritchEl.style.cssText = ''; // Safely restore CSS defaults to avoid TypeError crash
 
-  // Mute easterAudio heading into the space sequence
-  if (typeof easterAudio !== 'undefined' && !easterAudio.paused) {
-    easterAudio.pause();
-  }
+  // Fade out easterAudio heading into the space sequence
+  fadeOutAudio(easterAudio, 1500);
 
   // Activate CSS motion blur and glitch effect
   const gameCanvas = document.getElementById('game-canvas');
@@ -314,7 +257,7 @@ async function handleEldritchSequence() {
     roomGenerator.currentRoomGroup.visible = false;
   }
 
-  camera.far = 40000;
+  camera.far = 250000; // Entity starts at 200000, needs to be within the far clip plane
   camera.updateProjectionMatrix();
 
   isOuterSpace = true;
@@ -347,32 +290,55 @@ async function handleEldritchSequence() {
   forward.y = 0;
   forward.normalize();
 
-  // Spaced an immense distance (starts at 60000)
+  // Spaced a vast distance (starts at 200000)
   eyesGroup = new THREE.Group();
-  eyesGroup.position.copy(camera.position).addScaledVector(forward, -60000);
+  eyesGroup.position.copy(camera.position).addScaledVector(forward, -200000);
   eyesGroup.position.y = 500;
 
-  // Eyes double the distance
-  const leftEye = createCreepyEye();
-  leftEye.position.set(-2800, 0, 0);
-  eyesGroup.add(leftEye);
-
-  const rightEye = createCreepyEye();
-  rightEye.position.set(2800, 0, 0);
-  eyesGroup.add(rightEye);
-
-  // Append Smile below
-  const smile = createCreepySmile();
-  eyesGroup.add(smile);
-
-  // Focus the entity toward the player directly
-  eyesGroup.lookAt(camera.position);
   scene.add(eyesGroup);
 
-  // Space audio (egg.mp3) plays purely during the flight segment
+  // Directional light from player toward the face
+  const faceLight = new THREE.DirectionalLight(0xffffff, 0.5);
+  faceLight.position.copy(camera.position);
+  faceLight.target = eyesGroup;
+  scene.add(faceLight);
+  scene.add(faceLight.target);
+
+  const gltf = await easterModelPromise;
+  if (gltf) {
+    const model = gltf.scene;
+
+    // Auto-scale: 10x bigger than previous (90000 → 900000)
+    model.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(model);
+    const size = new THREE.Vector3();
+    box.getSize(size);
+    const maxDim = Math.max(size.x, size.y, size.z);
+    const targetSize = 100000;
+    const autoScale = maxDim > 0 ? targetSize / maxDim : 450000;
+    model.scale.setScalar(autoScale);
+    console.log(`[Easter] auto-scale: ${autoScale.toFixed(2)}`);
+
+    eyesGroup.add(model);
+  } else {
+    console.error('[Easter] GLB model failed to load — no face will appear.');
+  }
+
+  // Face the entity toward the player
+  eyesGroup.lookAt(camera.position);
+
+  // Space audio fades in during the flight segment
   const eggAudio = new Audio('assets/egg.mp3');
   eggAudio.loop = true;
+  eggAudio.volume = 0;
   eggAudio.play().catch(e => console.warn('Egg audio missing or blocked:', e));
+  fadeInAudio(eggAudio, 4000, 0.8); // fade in slowly to 80% volume
+
+  const egg2Audio = new Audio('assets/egg2.mp3');
+  egg2Audio.loop = true;
+  egg2Audio.volume = 0;
+  egg2Audio.play().catch(e => console.warn('Egg2 audio missing or blocked:', e));
+  fadeInAudio(egg2Audio, 4000, 1.0); // fade in slowly to full volume
 
   // Phase 4: Lids open, player explores cosmic scene
   uiManager.openEyelids();
@@ -391,12 +357,12 @@ async function handleEldritchSequence() {
 
   // Cleanup scene
   eyesAnim = false;
-  if (typeof eggAudio !== 'undefined' && !eggAudio.paused) {
-    eggAudio.pause();
-  }
+  fadeOutAudio(eggAudio, 1000);
+  fadeOutAudio(egg2Audio, 1000);
   gameCanvas.classList.remove('cursed-glitch');
   scene.remove(starsGroup);
   scene.remove(eyesGroup);
+  scene.remove(faceLight);
   scene.background = new THREE.Color(0x0a0804);
   scene.fog = new THREE.Fog(0x0a0804, 2, 12);
 
@@ -496,6 +462,33 @@ animate();
 // ===== UTILITY =====
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Fade out an HTMLAudioElement over `duration` ms, then pause it. */
+function fadeOutAudio(audio, duration = 1000) {
+  if (!audio || audio.paused) return;
+  const startVolume = audio.volume;
+  const step = 50; // ms per tick
+  const decrement = startVolume / (duration / step);
+  const interval = setInterval(() => {
+    audio.volume = Math.max(0, audio.volume - decrement);
+    if (audio.volume <= 0) {
+      clearInterval(interval);
+      audio.pause();
+      audio.volume = startVolume; // restore for potential reuse
+    }
+  }, step);
+}
+
+/** Fade in an HTMLAudioElement (already playing at volume 0) over `duration` ms to `targetVolume`. */
+function fadeInAudio(audio, duration = 1000, targetVolume = 1.0) {
+  if (!audio) return;
+  const step = 50;
+  const increment = targetVolume / (duration / step);
+  const interval = setInterval(() => {
+    audio.volume = Math.min(targetVolume, audio.volume + increment);
+    if (audio.volume >= targetVolume) clearInterval(interval);
+  }, step);
 }
 
 // ===== HANDLE RESIZE =====

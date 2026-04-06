@@ -19,7 +19,7 @@ export class PlayerController {
     this.moveRight = false;
     this.velocity = new THREE.Vector3();
     this.direction = new THREE.Vector3();
-    this.speed = 7.5;
+    this.speed = 20;
     this.friction = 8.0;
 
     // Collision
@@ -38,18 +38,18 @@ export class PlayerController {
   _bindKeys() {
     document.addEventListener('keydown', (e) => {
       switch (e.code) {
-        case 'KeyW': case 'ArrowUp':    this.moveForward = true; break;
-        case 'KeyS': case 'ArrowDown':  this.moveBackward = true; break;
-        case 'KeyA': case 'ArrowLeft':  this.moveLeft = true; break;
+        case 'KeyW': case 'ArrowUp': this.moveForward = true; break;
+        case 'KeyS': case 'ArrowDown': this.moveBackward = true; break;
+        case 'KeyA': case 'ArrowLeft': this.moveLeft = true; break;
         case 'KeyD': case 'ArrowRight': this.moveRight = true; break;
       }
     });
 
     document.addEventListener('keyup', (e) => {
       switch (e.code) {
-        case 'KeyW': case 'ArrowUp':    this.moveForward = false; break;
-        case 'KeyS': case 'ArrowDown':  this.moveBackward = false; break;
-        case 'KeyA': case 'ArrowLeft':  this.moveLeft = false; break;
+        case 'KeyW': case 'ArrowUp': this.moveForward = false; break;
+        case 'KeyS': case 'ArrowDown': this.moveBackward = false; break;
+        case 'KeyA': case 'ArrowLeft': this.moveLeft = false; break;
         case 'KeyD': case 'ArrowRight': this.moveRight = false; break;
       }
     });

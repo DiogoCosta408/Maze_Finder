@@ -84,7 +84,7 @@ export class RoomGenerator {
       ceiling: new THREE.MeshLambertMaterial({ map: createBunkerTexture('#353028', 12) }),
       door: new THREE.MeshLambertMaterial({ color: 0x2a2520, emissive: 0x0a0805 }),
       doorFrame: new THREE.MeshLambertMaterial({ color: 0x5a4a35 }),
-      sentinel: new THREE.MeshLambertMaterial({ color: 0x8a7a5a, emissive: 0x2a2010 }),
+      sentinel: new THREE.MeshLambertMaterial({ color: 0xd0d0d0, emissive: 0x151515 }),
       target: new THREE.MeshLambertMaterial({ color: 0x40e870, emissive: 0x10a030 }),
     };
   }
@@ -256,7 +256,12 @@ export class RoomGenerator {
     for (let i = 0; i < 3; i++) {
       if (i === enteredFrom) continue;
       const config = DOOR_CONFIGS[i];
-      const dLight = new THREE.PointLight(0xa08040, 0.4, 4);
+      const isCursedDoor = (i === cursedDoorIndex);
+      const dLight = new THREE.PointLight(
+        isCursedDoor ? 0xff2200 : 0xa08040,
+        isCursedDoor ? 0.8 : 0.4,
+        4
+      );
       const lx = config.pos.x * 0.85;
       const lz = config.pos.z * 0.85;
       dLight.position.set(lx, WALL_HEIGHT - 0.5, lz);

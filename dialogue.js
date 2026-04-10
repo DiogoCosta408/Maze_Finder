@@ -42,7 +42,7 @@ const DOOR_LABELS = ['North', 'East', 'West'];
  * @param {number} cursedDoorIndex - The index of the cursed door if in Room 2 (or -1).
  * @returns {Array<{name: string, occupation: string, dialogue: string}>}
  */
-export function generateDialogues(winningDoorIndex, targetInRoom, cursedDoorIndex = -1, persistenceDoorIndex = -1) {
+export function generateDialogues(winningDoorIndex, targetInRoom, cursedDoorIndex = -1, persistenceDoorIndex = -1, echoDoorIndex = -1) {
   // Shuffle profiles to pick 3 random ones
   const shuffled = [...SENTINEL_PROFILES].sort(() => Math.random() - 0.5);
   const chosen = shuffled.slice(0, 3);
@@ -92,6 +92,13 @@ export function generateDialogues(winningDoorIndex, targetInRoom, cursedDoorInde
         `Consistency... an unusual trait down here. The ${DOOR_LABELS[i]} door remembers you.`,
       ];
       dialogue = persistenceHints[Math.floor(Math.random() * persistenceHints.length)];
+    } else if (i === echoDoorIndex) {
+      const echoHints = [
+        `You\'ve walked every path... the ${DOOR_LABELS[i]} door glows for those who seek all answers.`,
+        `North, East, West—you refused to choose just one. The golden light recognizes you.`,
+        `An explorer\'s instinct... the ${DOOR_LABELS[i]} passage hums with familiar warmth.`,
+      ];
+      dialogue = echoHints[Math.floor(Math.random() * echoHints.length)];
     } else {
       // This sentinel is next to a wrong door — give a negative hint
       const wrongDoorLabel = DOOR_LABELS[i];

@@ -289,6 +289,34 @@ body {
   animation: cursedGlitch 0.3s steps(2) infinite;
 }
 
+/* Echo kaleidoscope effect — golden dreamy distortion */
+@keyframes echoKaleidoscope {
+  0% {
+    transform: scale(1.0) rotate(0deg);
+    filter: sepia(0.3) hue-rotate(0deg) brightness(0.9);
+  }
+  25% {
+    transform: scale(1.01) rotate(0.3deg);
+    filter: sepia(0.4) hue-rotate(15deg) brightness(1.05) blur(0.5px);
+  }
+  50% {
+    transform: scale(1.0) rotate(-0.2deg);
+    filter: sepia(0.5) hue-rotate(-10deg) brightness(0.95);
+  }
+  75% {
+    transform: scale(1.01) rotate(0.1deg);
+    filter: sepia(0.3) hue-rotate(10deg) brightness(1.1) blur(0.3px);
+  }
+  100% {
+    transform: scale(1.0) rotate(0deg);
+    filter: sepia(0.3) hue-rotate(0deg) brightness(0.9);
+  }
+}
+
+#game-canvas.echo-kaleidoscope {
+  animation: echoKaleidoscope 4s ease-in-out infinite;
+}
+
 #eyelids .lid {
   width: 100%;
   height: 0%;

@@ -66,6 +66,9 @@ function buildRoom(enteredFrom = -1) {
   } else if (isCursed) {
     // Render the special cursed room
     ({ colliders, doorTriggers, interactables } = roomGenerator.generateCursedRoom());
+  } else if (gameManager.state === 'echo') {
+    // Render the echo room
+    ({ colliders, doorTriggers, interactables } = roomGenerator.generateEchoRoom());
   } else {
     // Only pass cursed idx if doorCount === 3 and we're off the winning path (Room 4 = last chance)
     const cursedIdx = (gameManager.doorCount === 3 && !gameManager.onWinningPath)
@@ -75,13 +78,17 @@ function buildRoom(enteredFrom = -1) {
     // Check persistence door for visual hint
     const persistenceIdx = gameManager.getPersistenceDoorIndex();
 
+    // Check echo door for visual hint
+    const echoIdx = gameManager.getEchoDoorIndex();
+
     // Render normal room
     ({ colliders, doorTriggers, interactables } = roomGenerator.generateRoom(
       winDoor,
       hasTarget,
       enteredFrom,
       cursedIdx,
-      persistenceIdx
+      persistenceIdx,
+      echoIdx
     ));
   }
 
@@ -207,6 +214,10 @@ interactionManager.onCursedTargetFound = () => {
 
 interactionManager.onPersistenceTargetFound = () => {
   handlePersistenceSequence();
+};
+
+interactionManager.onEchoTargetFound = () => {
+  handleEchoSequence();
 };
 
 // ===== ELDRITCH SEQUENCE =====
@@ -455,6 +466,195 @@ async function handlePersistenceSequence() {
   restartGame();
 }
 
+// ===== ECHO SEQUENCE =====
+let echoGroup = null;
+let echoAnim = false;
+let echoClockStart = 0;
+
+async function handleEchoSequence() {
+  if (isTransitioning) return;
+  isTransitioning = true;
+  playerController.enabled = false;
+  interactionManager.clearInteractables();
+  uiManager.hidePrompt();
+
+  // Phase 1: Close eyelids
+  uiManager.closeEyelids();
+  await sleep(1500);
+
+  // Phase 2: Message in golden text behind eyelids
+  const eldritchEl = document.getElementById('eldritch-text');
+  eldritchEl.style.animation = 'none';
+  eldritchEl.style.color = '#dda030';
+  eldritchEl.style.textShadow = '0 0 20px rgba(221, 160, 48, 0.6)';
+  eldritchEl.style.zIndex = '2000';
+
+  uiManager.showEldritchText('Every path you didn\'t take... was also you.');
+  await sleep(8000);
+
+  uiManager.hideEldritchText();
+  eldritchEl.style.cssText = '';
+
+  // Phase 3: Transform into the echo void
+  scene.background = new THREE.Color(0x000000);
+  scene.fog = null;
+  if (roomGenerator.currentRoomGroup) {
+    roomGenerator.currentRoomGroup.visible = false;
+  }
+
+  camera.far = 200;
+  camera.updateProjectionMatrix();
+
+  // Switch to high-res rendering
+  isOuterSpace = true; // reuse flag for resize handler
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+
+  // Create echo geometry: ghostly translucent room shells at various positions/rotations
+  echoGroup = new THREE.Group();
+
+  const echoMat = new THREE.MeshBasicMaterial({
+    color: 0xdda040,
+    transparent: true,
+    opacity: 0.08,
+    wireframe: true
+  });
+
+  // Create 6 ghostly echo rooms arranged in a circle
+  for (let i = 0; i < 6; i++) {
+    const angle = (i / 6) * Math.PI * 2;
+    const radius = 20;
+    const roomShell = new THREE.Group();
+
+    // Wireframe walls
+    const wallGeo = new THREE.BoxGeometry(10, 3.5, 10);
+    const wallMesh = new THREE.Mesh(wallGeo, echoMat.clone());
+    wallMesh.material.opacity = 0.04 + Math.random() * 0.06;
+    wallMesh.position.y = 1.75;
+    roomShell.add(wallMesh);
+
+    // Ghostly door frames
+    for (let d = 0; d < 3; d++) {
+      const doorFrameGeo = new THREE.BoxGeometry(1.8, 2.6, 0.1);
+      const doorFrame = new THREE.Mesh(doorFrameGeo, echoMat.clone());
+      doorFrame.material.opacity = 0.1;
+      const dAngle = (d / 3) * Math.PI * 2;
+      doorFrame.position.set(Math.sin(dAngle) * 4.5, 1.3, Math.cos(dAngle) * 4.5);
+      doorFrame.lookAt(new THREE.Vector3(0, 1.3, 0));
+      roomShell.add(doorFrame);
+    }
+
+    roomShell.position.set(
+      Math.cos(angle) * radius,
+      (Math.random() - 0.5) * 8,
+      Math.sin(angle) * radius
+    );
+    roomShell.rotation.y = angle + Math.PI;
+    echoGroup.add(roomShell);
+  }
+
+  // Golden particle trails simulating past player paths
+  const trailCount = 2000;
+  const tGeo = new THREE.BufferGeometry();
+  const tPos = new Float32Array(trailCount * 3);
+  for (let i = 0; i < trailCount; i++) {
+    // Scatter along circular paths between echo rooms
+    const pathAngle = Math.random() * Math.PI * 2;
+    const pathR = 5 + Math.random() * 25;
+    const pathH = (Math.random() - 0.5) * 12;
+    tPos[i * 3] = Math.cos(pathAngle) * pathR;
+    tPos[i * 3 + 1] = pathH;
+    tPos[i * 3 + 2] = Math.sin(pathAngle) * pathR;
+  }
+  tGeo.setAttribute('position', new THREE.BufferAttribute(tPos, 3));
+  const tMat = new THREE.PointsMaterial({
+    color: 0xffd060,
+    size: 2,
+    sizeAttenuation: false,
+    transparent: true,
+    opacity: 0.5
+  });
+  const trails = new THREE.Points(tGeo, tMat);
+  echoGroup.add(trails);
+
+  // Central golden orb (the echo itself)
+  const orbGeo = new THREE.SphereGeometry(1.5, 32, 32);
+  const orbMat = new THREE.MeshBasicMaterial({
+    color: 0xffc040,
+    transparent: true,
+    opacity: 0.3
+  });
+  const orb = new THREE.Mesh(orbGeo, orbMat);
+  orb.position.set(0, 0, 0);
+  echoGroup.add(orb);
+
+  // Warm ambient light
+  const echoLight = new THREE.PointLight(0xdda040, 2.0, 80);
+  echoLight.position.set(0, 3, 0);
+  echoGroup.add(echoLight);
+
+  scene.add(echoGroup);
+
+  // Activate kaleidoscope glitch CSS
+  const gameCanvas = document.getElementById('game-canvas');
+  gameCanvas.classList.add('echo-kaleidoscope');
+
+  // Phase 4: Open eyelids, let the player look around
+  uiManager.openEyelids();
+  await sleep(1500);
+
+  echoClockStart = clock.elapsedTime;
+  echoAnim = true;
+
+  playerController.enabled = true;
+  await sleep(8000); // 8 seconds of echo void
+  playerController.enabled = false;
+
+  // Phase 5: Second message
+  uiManager.closeEyelids();
+  await sleep(1500);
+
+  eldritchEl.style.animation = 'none';
+  eldritchEl.style.color = '#dda030';
+  eldritchEl.style.textShadow = '0 0 20px rgba(221, 160, 48, 0.6)';
+  eldritchEl.style.zIndex = '2000';
+
+  uiManager.showEldritchText('You were never lost. You were everywhere.');
+  await sleep(5000);
+
+  uiManager.hideEldritchText();
+  eldritchEl.style.cssText = '';
+
+  // Phase 6: Cleanup
+  echoAnim = false;
+  gameCanvas.classList.remove('echo-kaleidoscope');
+  scene.remove(echoGroup);
+  echoGroup = null;
+  scene.background = new THREE.Color(0x0a0804);
+  scene.fog = new THREE.Fog(0x0a0804, 2, 12);
+
+  // Restore rendering
+  isOuterSpace = false;
+  camera.far = 20;
+  renderer.setSize(RENDER_WIDTH, RENDER_HEIGHT, false);
+  camera.aspect = RENDER_WIDTH / RENDER_HEIGHT;
+  camera.updateProjectionMatrix();
+
+  // Show game over message
+  uiManager.fadeOverlay.style.transition = 'none';
+  uiManager.fadeOverlay.classList.add('active');
+
+  uiManager.openEyelids();
+
+  uiManager.showMessage('The maze remembers.\nRebooting...');
+  gameManager.setState('gameover');
+  await sleep(2500);
+  uiManager.hideMessage();
+
+  restartGame();
+}
+
 // ===== START BUTTON =====
 document.getElementById('start-btn').addEventListener('click', () => {
   uiManager.hideStartScreen();
@@ -476,6 +676,8 @@ document.addEventListener('click', () => {
     } else if (gameManager.state === 'cursed' && isOuterSpace) {
       playerController.lock();
     } else if (gameManager.state === 'persistence') {
+      playerController.lock();
+    } else if (gameManager.state === 'echo') {
       playerController.lock();
     }
   }
@@ -527,12 +729,32 @@ function animate() {
     playerController.enabled = !interactionManager.isInteracting && !isTransitioning;
     roomGenerator.animatePersistenceTarget(elapsed);
     roomGenerator.animateSentinels(elapsed);
+  } else if (gameManager.state === 'echo') {
+    playerController.update(delta);
+    if (!interactionManager.isInteracting && !isTransitioning) {
+      interactionManager.update();
+    }
+    if (!echoAnim) {
+      playerController.enabled = !interactionManager.isInteracting && !isTransitioning;
+    }
+    roomGenerator.animateEchoTarget(elapsed);
   }
 
   if (eyesAnim && eyesGroup) {
     const t = elapsed - clockStart;
     // Move forward along its LOCAL z axis at an extreme speed to swallow camera
     eyesGroup.translateZ(6666 * delta);
+  }
+
+  // Echo void animation: slowly rotate echo rooms + involuntary camera spin
+  if (echoAnim && echoGroup) {
+    const t = elapsed - echoClockStart;
+    echoGroup.rotation.y = t * 0.15;
+    // Gentle involuntary camera rotation
+    camera.rotation.z = Math.sin(t * 0.3) * 0.05;
+  } else {
+    // Reset any residual camera roll
+    if (!eyesAnim) camera.rotation.z = 0;
   }
 
   renderer.render(scene, camera);

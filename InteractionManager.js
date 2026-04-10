@@ -47,6 +47,9 @@ export class InteractionManager {
         } else if (this.currentTarget.type === 'persistence_target') {
           // Player interacted with the persistence sphere
           if (this.onPersistenceTargetFound) this.onPersistenceTargetFound();
+        } else if (this.currentTarget.type === 'echo_target') {
+          // Player interacted with the echo golden orb
+          if (this.onEchoTargetFound) this.onEchoTargetFound();
         }
       }
     });

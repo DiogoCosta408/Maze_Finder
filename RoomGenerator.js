@@ -123,7 +123,7 @@ export class RoomGenerator {
    * @param {number} cursedDoorIndex - Cursed door to render the special sentinel logic for.
    * @returns {{ colliders, doorTriggers, interactables }}
    */
-  generateRoom(winningDoorIndex, hasTarget, enteredFrom = -1, cursedDoorIndex = -1, persistenceDoorIndex = -1) {
+  generateRoom(winningDoorIndex, hasTarget, enteredFrom = -1, cursedDoorIndex = -1, persistenceDoorIndex = -1, echoDoorIndex = -1) {
     this.clearRoom();
 
     const group = new THREE.Group();
@@ -188,7 +188,7 @@ export class RoomGenerator {
     }
 
     // ===== DIALOGUES =====
-    const dialogues = generateDialogues(winningDoorIndex, hasTarget, cursedDoorIndex, persistenceDoorIndex);
+    const dialogues = generateDialogues(winningDoorIndex, hasTarget, cursedDoorIndex, persistenceDoorIndex, echoDoorIndex);
 
     // ===== SENTINELS (NPCs) next to each non-sealed door =====
     let dialogueIdx = 0;
@@ -199,8 +199,11 @@ export class RoomGenerator {
       const config = DOOR_CONFIGS[i];
       const isCursedSentinel = (i === cursedDoorIndex);
       const isPersistenceSentinel = (i === persistenceDoorIndex);
+      const isEchoSentinel = (i === echoDoorIndex);
       let sentinelMat;
-      if (isPersistenceSentinel) {
+      if (isEchoSentinel) {
+        sentinelMat = new THREE.MeshLambertMaterial({ color: 0xc8a020, emissive: 0x604800 });
+      } else if (isPersistenceSentinel) {
         sentinelMat = new THREE.MeshLambertMaterial({ color: 0x2040a0, emissive: 0x001040 });
       } else if (isCursedSentinel) {
         sentinelMat = new THREE.MeshLambertMaterial({ color: 0x6a2020, emissive: 0x300000 });
@@ -264,8 +267,12 @@ export class RoomGenerator {
       const config = DOOR_CONFIGS[i];
       const isCursedDoor = (i === cursedDoorIndex);
       const isPersistenceDoor = (i === persistenceDoorIndex);
+      const isEchoDoor = (i === echoDoorIndex);
       let lightColor, lightIntensity;
-      if (isPersistenceDoor) {
+      if (isEchoDoor) {
+        lightColor = 0xdda020;
+        lightIntensity = 0.9;
+      } else if (isPersistenceDoor) {
         lightColor = 0x2255cc;
         lightIntensity = 0.8;
       } else if (isCursedDoor) {
@@ -478,6 +485,132 @@ export class RoomGenerator {
         child.rotation.y = time * 5.0; // spinning fast
         child.rotation.x = time * 3.0;
         child.position.y = 1.2 + Math.sin(time * 10) * 0.2; // jittery
+      }
+    });
+  }
+
+  /**
+   * Generate the sealed echo room with a golden sphere and particle echoes.
+   */
+  generateEchoRoom() {
+    this.clearRoom();
+    const group = new THREE.Group();
+    const mats = this._createMaterials();
+
+    // ===== FLOOR =====
+    const floorGeo = new THREE.PlaneGeometry(ROOM_SIZE, ROOM_SIZE);
+    const floor = new THREE.Mesh(floorGeo, mats.floor);
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.y = 0;
+    group.add(floor);
+
+    // ===== CEILING =====
+    const ceilGeo = new THREE.PlaneGeometry(ROOM_SIZE, ROOM_SIZE);
+    const ceil = new THREE.Mesh(ceilGeo, mats.ceiling);
+    ceil.rotation.x = Math.PI / 2;
+    ceil.position.y = WALL_HEIGHT;
+    group.add(ceil);
+
+    // ===== SOLID WALLS (4 sides) =====
+    const wallPositions = [
+      { axis: 'z', pos: new THREE.Vector3(0, 0, -ROOM_SIZE / 2) },
+      { axis: 'x', pos: new THREE.Vector3(ROOM_SIZE / 2, 0, 0) },
+      { axis: 'x', pos: new THREE.Vector3(-ROOM_SIZE / 2, 0, 0) },
+      { axis: 'z', pos: new THREE.Vector3(0, 0, ROOM_SIZE / 2) }
+    ];
+
+    wallPositions.forEach(config => {
+      const isZ = config.axis === 'z';
+      const w = isZ ? ROOM_SIZE : WALL_THICKNESS;
+      const h = WALL_HEIGHT;
+      const d = isZ ? WALL_THICKNESS : ROOM_SIZE;
+      const geo = new THREE.BoxGeometry(w, h, d);
+      const wall = new THREE.Mesh(geo, mats.wall);
+      wall.position.set(config.pos.x, h / 2, config.pos.z);
+      group.add(wall);
+      this.colliders.push(wall);
+    });
+
+    // ===== ECHO TARGET — Golden sphere =====
+    const targetGeo = new THREE.SphereGeometry(0.35, 16, 16);
+    const echoMat = new THREE.MeshLambertMaterial({ color: 0xdda020, emissive: 0x805000 });
+    const target = new THREE.Mesh(targetGeo, echoMat);
+    target.position.set(0, 1.2, 0);
+    target.userData.isEchoTarget = true;
+    group.add(target);
+
+    // Warm amber light
+    const targetLight = new THREE.PointLight(0xdda020, 2.5, 8);
+    targetLight.position.copy(target.position);
+    group.add(targetLight);
+
+    // ===== ECHO PARTICLES — Golden motes orbiting the sphere =====
+    const particlesCount = 200;
+    const pGeo = new THREE.BufferGeometry();
+    const pPos = new Float32Array(particlesCount * 3);
+    for (let i = 0; i < particlesCount; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const radius = 1.0 + Math.random() * 2.5;
+      const h = (Math.random() - 0.5) * 2.0;
+      pPos[i * 3] = Math.cos(angle) * radius;
+      pPos[i * 3 + 1] = 1.2 + h;
+      pPos[i * 3 + 2] = Math.sin(angle) * radius;
+    }
+    pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+    const pMat = new THREE.PointsMaterial({
+      color: 0xffd060,
+      size: 3,
+      sizeAttenuation: false,
+      transparent: true,
+      opacity: 0.7
+    });
+    const particles = new THREE.Points(pGeo, pMat);
+    particles.userData.isEchoParticles = true;
+    group.add(particles);
+
+    this.interactables.push({
+      mesh: target,
+      data: { name: '???', occupation: '...', dialogue: 'It shimmers with the warmth of every path you\'ve walked.' },
+      type: 'echo_target'
+    });
+
+    // Dim amber ambient
+    const centerLight = new THREE.PointLight(0x806020, 0.5, ROOM_SIZE * 1.2);
+    centerLight.position.set(0, WALL_HEIGHT - 0.3, 0);
+    this.scene.add(centerLight);
+    this.lights.push(centerLight);
+
+    const ambient = new THREE.AmbientLight(0x201508, 0.4);
+    this.scene.add(ambient);
+    this.lights.push(ambient);
+
+    this.scene.add(group);
+    this.currentRoomGroup = group;
+
+    return {
+      colliders: this.colliders,
+      doorTriggers: this.doorTriggers,
+      interactables: this.interactables,
+    };
+  }
+
+  /**
+   * Animate the echo target — golden pulse + orbiting particles.
+   */
+  animateEchoTarget(time) {
+    if (!this.currentRoomGroup) return;
+    this.currentRoomGroup.traverse((child) => {
+      if (child.userData.isEchoTarget && child.material) {
+        // Warm golden pulse
+        const pulse = 0.5 + Math.sin(time * 2.0) * 0.25;
+        child.material.emissive.setRGB(pulse * 0.5, pulse * 0.3, pulse * 0.05);
+        child.rotation.y = time * 0.5;
+      }
+      if (child.userData.isEchoParticles) {
+        // Orbit the particles around the center
+        child.rotation.y = time * 0.4;
+        // Gentle vertical bob
+        child.position.y = Math.sin(time * 0.8) * 0.15;
       }
     });
   }

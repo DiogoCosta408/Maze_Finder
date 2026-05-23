@@ -473,3 +473,13 @@ body {
     transform: none;
   }
 }
+
+/* ===== TWILIGHT ZONE CLASSES ===== */
+#game-canvas.twilight-real {
+  filter: grayscale(100%) contrast(150%) brightness(0.8);
+  transition: filter 2s ease;
+}
+
+#game-canvas.twilight-mirror {
+  filter: sepia(80%) hue-rotate(5deg) saturate(200%) brightness(1.2);
+}

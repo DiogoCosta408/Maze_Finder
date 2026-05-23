@@ -251,7 +251,7 @@ export class RoomGenerator {
 
     // ===== LIGHTING =====
     // Central dim point light
-    const centerLight = new THREE.PointLight(0xd4a050, 0.8, ROOM_SIZE * 1.2);
+    const centerLight = new THREE.PointLight(0xd4a050, 15, ROOM_SIZE * 1.2);
     centerLight.position.set(0, WALL_HEIGHT - 0.3, 0);
     this.scene.add(centerLight);
     this.lights.push(centerLight);

@@ -259,7 +259,7 @@ async function handleEldritchSequence() {
   eldritchEl.style.textShadow = 'none';
   eldritchEl.style.zIndex = '2000'; // Make sure it sits above the closed eyelids
 
-  uiManager.showEldritchText("Are you alone in the room Carlos?");
+  uiManager.showEldritchText("It seems you're alone now...");
   await sleep(10000);
 
   // Hide the text and prepare geometry behind the closed lids

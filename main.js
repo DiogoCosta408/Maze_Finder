@@ -746,16 +746,6 @@ function animate() {
     eyesGroup.translateZ(6666 * delta);
   }
 
-  // Echo void animation: slowly rotate echo rooms + involuntary camera spin
-  if (echoAnim && echoGroup) {
-    const t = elapsed - echoClockStart;
-    echoGroup.rotation.y = t * 0.15;
-    // Gentle involuntary camera rotation
-    camera.rotation.z = Math.sin(t * 0.3) * 0.05;
-  } else {
-    // Reset any residual camera roll
-    if (!eyesAnim) camera.rotation.z = 0;
-  }
 
   renderer.render(scene, camera);
 }

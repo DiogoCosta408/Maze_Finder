@@ -72,6 +72,18 @@ export class GameManager {
    * @param {number} doorIndex — which door the player walked through (0,1,2).
    */
   transitionDoor(doorIndex) {
+    // If in the mirage room, leaving it triggers gameover (reboot)
+    if (this.state === 'mirage') {
+      return 'gameover';
+    }
+
+    // Twilight check: player ignores the target and goes North (0)
+    // Takes the player to a transitional room with a hole in the floor.
+    if (this.isTargetInCurrentRoom() && doorIndex === 0) {
+      this.state = 'twilight_room';
+      return 'twilight_room';
+    }
+
     // Persistence check: if ALL previous doors were the same direction
     // and this 4th door is the persistence door, trigger the persistence event.
     if (this.doorCount === 3 && this.isPersistent() && doorIndex === this.doorHistory[0]) {

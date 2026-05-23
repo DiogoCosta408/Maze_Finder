@@ -47,6 +47,12 @@ const interactionManager = new InteractionManager(camera, uiManager);
 let isTransitioning = false;
 let doorCheckCooldown = 0;
 
+// ===== TWILIGHT STATE =====
+const isMirrorTab = new URLSearchParams(window.location.search).has('mirror');
+let twilightChannel = null;
+let twilightShadowMesh = null;
+let twilightEscapeDoor = null;
+
 // ===== GAME FUNCTIONS =====
 
 /**
@@ -69,6 +75,12 @@ function buildRoom(enteredFrom = -1) {
   } else if (gameManager.state === 'echo') {
     // Render the echo room
     ({ colliders, doorTriggers, interactables } = roomGenerator.generateEchoRoom());
+  } else if (gameManager.state === 'twilight_room') {
+    // Render the twilight hole room
+    ({ colliders, doorTriggers, interactables } = roomGenerator.generateTwilightHoleRoom());
+  } else if (gameManager.state === 'mirage') {
+    // Render the mirage room
+    ({ colliders, doorTriggers, interactables } = roomGenerator.generateMirageRoom());
   } else {
     // Only pass cursed idx if doorCount === 3 and we're off the winning path (Room 4 = last chance)
     const cursedIdx = (gameManager.doorCount === 3 && !gameManager.onWinningPath)
@@ -117,7 +129,11 @@ async function handleDoorTransition(doorIndex) {
   const result = gameManager.transitionDoor(doorIndex);
 
   if (result === 'gameover') {
-    // GAME OVER — player went through too many doors
+    // GAME OVER — player went through too many doors or exited mirage manually
+    if (window._twilightAudio) {
+      fadeOutAudio(window._twilightAudio, 1000);
+    }
+    
     uiManager.showMessage('You are lost forever.\nRebooting...');
     gameManager.setState('gameover');
 
@@ -125,6 +141,16 @@ async function handleDoorTransition(doorIndex) {
 
     uiManager.hideMessage();
     restartGame();
+    return;
+  } else if (result === 'twilight_room') {
+    // Player ignored the target and went North — take them to the hole room
+    playerController.resetPosition(0, 3);
+    interactionManager.clearInteractables();
+    buildRoom(-1);
+    await uiManager.fadeFromBlack(500);
+    playerController.enabled = true;
+    isTransitioning = false;
+    doorCheckCooldown = 60;
     return;
   }
 
@@ -196,7 +222,13 @@ function checkDoorTriggers() {
     const dx = Math.abs(playerPos.x - triggerPos.x);
     const dz = Math.abs(playerPos.z - triggerPos.z);
 
-    if (dx < 0.9 && dz < 0.5) {
+    if (doorIndex === 99) {
+      // Hole trigger — use wider zone
+      if (dx < 1.0 && dz < 1.0) {
+        handleTwilightFallSequence();
+        return;
+      }
+    } else if (dx < 0.9 && dz < 0.5) {
       handleDoorTransition(doorIndex);
       return;
     }
@@ -655,8 +687,277 @@ async function handleEchoSequence() {
   restartGame();
 }
 
+// ===== TWILIGHT FALL SEQUENCE =====
+async function handleTwilightFallSequence() {
+  if (isTransitioning) return;
+  isTransitioning = true;
+  playerController.enabled = false;
+
+  // Animate camera falling downward over 1.5 seconds
+  const fallDuration = 1500;
+  const startY = camera.position.y;
+  const endY = -10;
+  const startTime = performance.now();
+
+  await new Promise((resolve) => {
+    function fallFrame() {
+      const now = performance.now();
+      const t = Math.min((now - startTime) / fallDuration, 1);
+      // Ease-in quadratic for accelerating fall feel
+      const eased = t * t;
+      camera.position.y = startY + (endY - startY) * eased;
+      // Slight random rotation for disorientation
+      camera.rotation.z = (Math.random() - 0.5) * t * 0.3;
+      if (t < 1) {
+        requestAnimationFrame(fallFrame);
+      } else {
+        camera.rotation.z = 0;
+        resolve();
+      }
+    }
+    fallFrame();
+  });
+
+  // Fade to black after the fall
+  await uiManager.fadeToBlack(500);
+
+  // Reset camera Y for the twilight sequence
+  camera.position.y = 1.6;
+
+  // Now trigger the multi-tab twilight sequence
+  gameManager.setState('twilight');
+  isTransitioning = false;
+  handleTwilightSequence();
+}
+
+// ===== TWILIGHT SEQUENCE =====
+async function handleTwilightSequence() {
+  if (isTransitioning) return;
+  isTransitioning = true;
+  playerController.enabled = false;
+  interactionManager.clearInteractables();
+  uiManager.hidePrompt();
+
+  await uiManager.fadeToBlack(1000);
+
+  const gameCanvas = document.getElementById('game-canvas');
+  gameCanvas.classList.add('twilight-real');
+
+  twilightChannel = new BroadcastChannel('twilight-zone');
+
+  window.open(window.location.href + '?mirror=1', '_blank');
+
+  scene.background = new THREE.Color(0x000000);
+  scene.fog = null;
+  if (roomGenerator.currentRoomGroup) {
+    roomGenerator.currentRoomGroup.visible = false;
+  }
+
+  const doorGeo = new THREE.BoxGeometry(1.8, 2.6, 0.2);
+  const doorMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  twilightEscapeDoor = new THREE.Mesh(doorGeo, doorMat);
+  twilightEscapeDoor.position.set(0, 1.3, -8);
+  scene.add(twilightEscapeDoor);
+
+  const shadowGeo = new THREE.CylinderGeometry(0.3, 0.3, 1.6);
+  const shadowMat = new THREE.MeshBasicMaterial({ color: 0xffaa00, transparent: true, opacity: 0.6 });
+  twilightShadowMesh = new THREE.Mesh(shadowGeo, shadowMat);
+  twilightShadowMesh.position.set(0, 0.8, 0);
+  scene.add(twilightShadowMesh);
+
+  twilightChannel.onmessage = (e) => {
+    if (e.data.type === 'position' && twilightShadowMesh) {
+      twilightShadowMesh.position.x = e.data.x;
+      twilightShadowMesh.position.z = e.data.z;
+    } else if (e.data.type === 'fell_in_hole') {
+      finishTwilightSequence('mirage');
+    }
+  };
+
+  await uiManager.fadeFromBlack(1000);
+}
+
+async function finishTwilightSequence(targetState = 'win') {
+  if (twilightChannel) {
+    twilightChannel.close();
+    twilightChannel = null;
+  }
+
+  await uiManager.fadeToBlack(1000);
+
+  const gameCanvas = document.getElementById('game-canvas');
+  gameCanvas.classList.remove('twilight-real');
+
+  if (twilightEscapeDoor) scene.remove(twilightEscapeDoor);
+  if (twilightShadowMesh) scene.remove(twilightShadowMesh);
+  twilightEscapeDoor = null;
+  twilightShadowMesh = null;
+
+  if (targetState === 'mirage') {
+    scene.background = new THREE.Color(0x000000);
+    scene.fog = new THREE.Fog(0x000000, 2, 12);
+    
+    gameManager.setState('mirage');
+    playerController.resetPosition(0, 3);
+    interactionManager.clearInteractables();
+    buildRoom(-1);
+
+    // Play music only in the Mirage Room
+    const twilightAudio = new Audio('assets/twilight.mp3');
+    twilightAudio.loop = true;
+    twilightAudio.volume = 0;
+    twilightAudio.play().catch(e => console.warn('Twilight audio missing', e));
+    fadeInAudio(twilightAudio, 2000, 1.0);
+    window._twilightAudio = twilightAudio;
+
+    await uiManager.fadeFromBlack(1500);
+    playerController.enabled = true;
+    isTransitioning = false;
+
+    // Wait exactly 10 seconds, then reboot automatically if the player hasn't already left
+    await sleep(10000);
+    if (gameManager.state === 'mirage' && !isTransitioning) {
+      isTransitioning = true;
+      playerController.enabled = false;
+      await uiManager.fadeToBlack(1000);
+      
+      if (window._twilightAudio) {
+        fadeOutAudio(window._twilightAudio, 1000);
+      }
+      
+      uiManager.showMessage('Rebooting...');
+      gameManager.setState('gameover');
+      
+      await sleep(2500);
+      uiManager.hideMessage();
+      restartGame();
+    }
+  } else {
+    scene.background = new THREE.Color(0x0a0804);
+    scene.fog = new THREE.Fog(0x0a0804, 2, 12);
+    
+    uiManager.showMessage('You survived the Twilight Zone.');
+    gameManager.setState('win');
+    await sleep(3000);
+    uiManager.hideMessage();
+    restartGame();
+  }
+}
+
+function initMirrorMode() {
+  document.getElementById('start-screen').style.display = 'none';
+  document.getElementById('ui-overlay').style.display = 'none';
+
+  const gameCanvas = document.getElementById('game-canvas');
+  gameCanvas.classList.add('twilight-mirror');
+
+  // Dark background with warm golden fog
+  scene.background = new THREE.Color(0x0a0500);
+  scene.fog = new THREE.Fog(0x0a0500, 5, 40);
+
+  if (roomGenerator.currentRoomGroup) {
+    roomGenerator.currentRoomGroup.visible = false;
+  }
+
+  // Grid floor for spatial reference
+  const gridHelper = new THREE.GridHelper(60, 30, 0xdda030, 0x553010);
+  scene.add(gridHelper);
+
+  // Solid dark floor under the grid
+  const floorGeo = new THREE.PlaneGeometry(100, 100);
+  const floorMat = new THREE.MeshBasicMaterial({ color: 0x1a0f05 });
+  const floor = new THREE.Mesh(floorGeo, floorMat);
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.y = -0.01;
+  scene.add(floor);
+
+  // Floating wireframe pillars as landmarks
+  const pillarMat = new THREE.MeshBasicMaterial({
+    color: 0xdda030,
+    wireframe: true,
+    transparent: true,
+    opacity: 0.3
+  });
+  for (let i = 0; i < 8; i++) {
+    const angle = (i / 8) * Math.PI * 2;
+    const radius = 12 + Math.random() * 8;
+    const height = 3 + Math.random() * 5;
+    const pillarGeo = new THREE.CylinderGeometry(0.3, 0.3, height, 6);
+    const pillar = new THREE.Mesh(pillarGeo, pillarMat.clone());
+    pillar.position.set(
+      Math.cos(angle) * radius,
+      height / 2,
+      Math.sin(angle) * radius
+    );
+    pillar.material.opacity = 0.15 + Math.random() * 0.2;
+    scene.add(pillar);
+  }
+
+  // The escape hole in the mirror world
+  const holeGeo = new THREE.PlaneGeometry(3, 3);
+  const holeMat = new THREE.MeshBasicMaterial({ color: 0x000000 });
+  const mirrorHole = new THREE.Mesh(holeGeo, holeMat);
+  mirrorHole.rotation.x = -Math.PI / 2;
+  mirrorHole.position.set(0, 0.0, -10); // Placed 10 units north of start
+  scene.add(mirrorHole);
+  window._mirrorHolePos = mirrorHole.position;
+
+  // Warm point light near the player
+  const mirrorLight = new THREE.PointLight(0xdda030, 1.5, 30);
+  mirrorLight.position.set(0, 5, 0);
+  scene.add(mirrorLight);
+
+  // Dim ambient so the scene isn't pitch black
+  const mirrorAmbient = new THREE.AmbientLight(0x201005, 0.8);
+  scene.add(mirrorAmbient);
+
+  camera.position.set(0, 1.6, 3);
+  playerController.enabled = true;
+
+  // Create a click-to-enter overlay (browser requires a user gesture for pointer lock in popups)
+  const mirrorOverlay = document.createElement('div');
+  mirrorOverlay.id = 'mirror-overlay';
+  mirrorOverlay.style.cssText = `
+    position: fixed; inset: 0; z-index: 9999;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(0, 0, 0, 0.7); cursor: pointer;
+  `;
+  mirrorOverlay.innerHTML = `
+    <div style="text-align:center; font-family:'VT323',monospace; color:#dda030;">
+      <div style="font-size:36px; letter-spacing:6px; text-shadow:0 0 20px rgba(221,160,48,0.6);">
+        THE MIRROR WORLD
+      </div>
+      <div style="font-size:20px; color:#886020; margin-top:16px; animation: promptPulse 1.2s ease-in-out infinite;">
+        [ CLICK TO ENTER ]
+      </div>
+    </div>
+  `;
+  document.body.appendChild(mirrorOverlay);
+
+  mirrorOverlay.addEventListener('click', () => {
+    mirrorOverlay.remove();
+    playerController.lock();
+  });
+
+  // Also re-lock on canvas click after Esc
+  gameCanvas.addEventListener('click', () => {
+    if (!playerController.isLocked) {
+      playerController.lock();
+    }
+  });
+
+  twilightChannel = new BroadcastChannel('twilight-zone');
+  
+  twilightChannel.onmessage = (e) => {
+    if (e.data.type === 'win') {
+      window.close();
+    }
+  };
+}
+
 // ===== START BUTTON =====
 document.getElementById('start-btn').addEventListener('click', () => {
+  if (isMirrorTab) return;
   uiManager.hideStartScreen();
   playerController.lock();
 
@@ -679,6 +980,12 @@ document.addEventListener('click', () => {
       playerController.lock();
     } else if (gameManager.state === 'echo') {
       playerController.lock();
+    } else if (gameManager.state === 'twilight_room') {
+      playerController.lock();
+    } else if (gameManager.state === 'twilight') {
+      playerController.lock();
+    } else if (gameManager.state === 'mirage') {
+      playerController.lock();
     }
   }
 });
@@ -691,6 +998,49 @@ function animate() {
 
   const delta = Math.min(clock.getDelta(), 0.05); // Cap delta to avoid spiral
   const elapsed = clock.elapsedTime;
+
+  if (isMirrorTab) {
+    playerController.update(delta);
+    if (twilightChannel && !isTransitioning) {
+      twilightChannel.postMessage({
+        type: 'position',
+        x: camera.position.x,
+        z: camera.position.z
+      });
+
+      if (window._mirrorHolePos) {
+        const dx = Math.abs(camera.position.x - window._mirrorHolePos.x);
+        const dz = Math.abs(camera.position.z - window._mirrorHolePos.z);
+        if (dx < 1.5 && dz < 1.5) {
+          isTransitioning = true;
+          playerController.enabled = false;
+          // Notify main tab
+          twilightChannel.postMessage({ type: 'fell_in_hole' });
+
+          // Fall animation in mirror tab
+          const fallDuration = 1000;
+          const startY = camera.position.y;
+          const endY = -10;
+          const startTime = performance.now();
+
+          function fallFrame() {
+            const now = performance.now();
+            const t = Math.min((now - startTime) / fallDuration, 1);
+            const eased = t * t;
+            camera.position.y = startY + (endY - startY) * eased;
+            if (t < 1) {
+              requestAnimationFrame(fallFrame);
+            } else {
+              window.close();
+            }
+          }
+          fallFrame();
+        }
+      }
+    }
+    renderer.render(scene, camera);
+    return;
+  }
 
   if (gameManager.state === 'playing') {
     // Update player movement
@@ -738,6 +1088,17 @@ function animate() {
       playerController.enabled = !interactionManager.isInteracting && !isTransitioning;
     }
     roomGenerator.animateEchoTarget(elapsed);
+  } else if (gameManager.state === 'twilight_room') {
+    playerController.update(delta);
+    playerController.enabled = !isTransitioning;
+    if (doorCheckCooldown > 0) doorCheckCooldown--;
+    checkDoorTriggers();
+  } else if (gameManager.state === 'mirage') {
+    playerController.update(delta);
+    playerController.enabled = !isTransitioning;
+    if (doorCheckCooldown > 0) doorCheckCooldown--;
+    checkDoorTriggers();
+    roomGenerator.animateMirageRoom(elapsed);
   }
 
   if (eyesAnim && eyesGroup) {
@@ -795,3 +1156,8 @@ window.addEventListener('resize', () => {
     renderer.setSize(RENDER_WIDTH, RENDER_HEIGHT, false);
   }
 });
+
+// ===== INIT MIRROR MODE =====
+if (isMirrorTab) {
+  initMirrorMode();
+}

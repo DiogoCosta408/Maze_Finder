@@ -7,6 +7,7 @@
 
 import * as THREE from 'three';
 import { generateDialogues } from './dialogue.js?v=2';
+import { IntroRoom } from './IntroRoom.js';
 
 // Room dimensions
 const ROOM_SIZE = 10;
@@ -613,6 +614,173 @@ export class RoomGenerator {
         child.position.y = Math.sin(time * 0.8) * 0.15;
       }
     });
+  }
+
+  /**
+   * Generate the twilight transitional room — empty room with a hole in the floor.
+   * The hole is a trigger zone that the player falls through.
+   */
+  generateTwilightHoleRoom() {
+    this.clearRoom();
+    const group = new THREE.Group();
+    const mats = this._createMaterials();
+
+    const HOLE_SIZE = 2.5;
+    const halfRoom = ROOM_SIZE / 2;
+    const halfHole = HOLE_SIZE / 2;
+
+    // ===== FLOOR with hole — 4 floor panels around the center =====
+    // North floor strip
+    const northFloorGeo = new THREE.PlaneGeometry(ROOM_SIZE, halfRoom - halfHole);
+    const northFloor = new THREE.Mesh(northFloorGeo, mats.floor);
+    northFloor.rotation.x = -Math.PI / 2;
+    northFloor.position.set(0, 0, -(halfRoom + halfHole) / 2);
+    group.add(northFloor);
+
+    // South floor strip
+    const southFloor = new THREE.Mesh(northFloorGeo.clone(), mats.floor);
+    southFloor.rotation.x = -Math.PI / 2;
+    southFloor.position.set(0, 0, (halfRoom + halfHole) / 2);
+    group.add(southFloor);
+
+    // East floor strip (center band)
+    const sideFloorGeo = new THREE.PlaneGeometry((halfRoom - halfHole), HOLE_SIZE);
+    const eastFloor = new THREE.Mesh(sideFloorGeo, mats.floor);
+    eastFloor.rotation.x = -Math.PI / 2;
+    eastFloor.position.set((halfRoom + halfHole) / 2, 0, 0);
+    group.add(eastFloor);
+
+    // West floor strip (center band)
+    const westFloor = new THREE.Mesh(sideFloorGeo.clone(), mats.floor);
+    westFloor.rotation.x = -Math.PI / 2;
+    westFloor.position.set(-(halfRoom + halfHole) / 2, 0, 0);
+    group.add(westFloor);
+
+    // ===== HOLE visual — dark void plane below floor level =====
+    const holeGeo = new THREE.PlaneGeometry(HOLE_SIZE, HOLE_SIZE);
+    const holeMat = new THREE.MeshBasicMaterial({ color: 0x000000 });
+    const holeVisual = new THREE.Mesh(holeGeo, holeMat);
+    holeVisual.rotation.x = -Math.PI / 2;
+    holeVisual.position.set(0, -0.05, 0);
+    group.add(holeVisual);
+
+    // (Rim glow removed per user request)
+
+    // ===== CEILING =====
+    const ceilGeo = new THREE.PlaneGeometry(ROOM_SIZE, ROOM_SIZE);
+    const ceil = new THREE.Mesh(ceilGeo, mats.ceiling);
+    ceil.rotation.x = Math.PI / 2;
+    ceil.position.y = WALL_HEIGHT;
+    group.add(ceil);
+
+    // ===== SOLID WALLS (4 sides — sealed room) =====
+    const wallPositions = [
+      { axis: 'z', pos: new THREE.Vector3(0, 0, -ROOM_SIZE / 2) },
+      { axis: 'x', pos: new THREE.Vector3(ROOM_SIZE / 2, 0, 0) },
+      { axis: 'x', pos: new THREE.Vector3(-ROOM_SIZE / 2, 0, 0) },
+      { axis: 'z', pos: new THREE.Vector3(0, 0, ROOM_SIZE / 2) }
+    ];
+
+    wallPositions.forEach(config => {
+      const isZ = config.axis === 'z';
+      const w = isZ ? ROOM_SIZE : WALL_THICKNESS;
+      const h = WALL_HEIGHT;
+      const d = isZ ? WALL_THICKNESS : ROOM_SIZE;
+      const geo = new THREE.BoxGeometry(w, h, d);
+      const wall = new THREE.Mesh(geo, mats.wall);
+      wall.position.set(config.pos.x, h / 2, config.pos.z);
+      group.add(wall);
+      this.colliders.push(wall);
+    });
+
+    // ===== HOLE TRIGGER — invisible zone above the hole =====
+    const triggerGeo = new THREE.BoxGeometry(HOLE_SIZE * 0.8, 2, HOLE_SIZE * 0.8);
+    const triggerMat = new THREE.MeshBasicMaterial({ visible: false });
+    const trigger = new THREE.Mesh(triggerGeo, triggerMat);
+    trigger.position.set(0, 1.0, 0);
+    group.add(trigger);
+    // Special door index 99 to signal hole-fall
+    this.doorTriggers.push({ mesh: trigger, doorIndex: 99 });
+
+    // ===== LIGHTING — stark, cold dim light =====
+    const centerLight = new THREE.PointLight(0xaaaaaa, 0.4, ROOM_SIZE * 1.2);
+    centerLight.position.set(0, WALL_HEIGHT - 0.3, 0);
+    this.scene.add(centerLight);
+    this.lights.push(centerLight);
+
+    const ambient = new THREE.AmbientLight(0x0a0a0a, 0.4);
+    this.scene.add(ambient);
+    this.lights.push(ambient);
+
+    this.scene.add(group);
+    this.currentRoomGroup = group;
+
+    return {
+      colliders: this.colliders,
+      doorTriggers: this.doorTriggers,
+      interactables: this.interactables,
+    };
+  }
+
+  /**
+   * Generate the Mirage Room — a surreal fake reality.
+   * Player wakes up here after falling out of the mirror world.
+   */
+  generateMirageRoom() {
+    this.clearRoom();
+    
+    // Import and create the IntroRoom from facility_horror
+    this.mirageIntroRoom = new IntroRoom(this.scene);
+    
+    // Position offset (0,0,0), autoStartClock=true, isMirage=true, backEndingCount=0
+    this.mirageIntroRoom.create(new THREE.Vector3(0, 0, 0), true, true, 0);
+    this.currentRoomGroup = this.mirageIntroRoom.roomGroup;
+
+    // The intro room doesn't have standard colliders for our playerController raycast.
+    // We add invisible boundary boxes around the 4x4 room to prevent the player from walking out of bounds.
+    const wallGeo = new THREE.BoxGeometry(4.2, 3, 0.5);
+    const wallMat = new THREE.MeshBasicMaterial({ visible: false });
+    
+    const backWall = new THREE.Mesh(wallGeo, wallMat); 
+    backWall.position.set(0, 1.5, 2.2);
+    
+    const frontWall = new THREE.Mesh(wallGeo, wallMat); 
+    frontWall.position.set(0, 1.5, -2.2);
+    
+    const sideGeo = new THREE.BoxGeometry(0.5, 3, 4.2);
+    const leftWall = new THREE.Mesh(sideGeo, wallMat); 
+    leftWall.position.set(-2.2, 1.5, 0);
+    
+    const rightWall = new THREE.Mesh(sideGeo, wallMat); 
+    rightWall.position.set(2.2, 1.5, 0);
+
+    [backWall, frontWall, leftWall, rightWall].forEach(w => {
+      this.currentRoomGroup.add(w);
+      this.colliders.push(w);
+    });
+
+    // Invisible Door Trigger for the North Exit
+    // The player must walk through the North door to trigger the reboot sequence
+    const triggerGeo = new THREE.BoxGeometry(1.5, 2.6, 0.8);
+    const triggerMat = new THREE.MeshBasicMaterial({ visible: false });
+    const trigger = new THREE.Mesh(triggerGeo, triggerMat);
+    trigger.position.set(0, 1.3, -1.8);
+    this.currentRoomGroup.add(trigger);
+    
+    // Door index 0 is North. GameManager handles the mirage escape.
+    this.doorTriggers.push({ mesh: trigger, doorIndex: 0 });
+
+    return {
+      colliders: this.colliders,
+      doorTriggers: this.doorTriggers,
+      interactables: this.interactables,
+    };
+  }
+
+  animateMirageRoom(time, delta) {
+    if (this.mirageIntroRoom) {
+      this.mirageIntroRoom.update(delta || 0.016);
+    }
   }
 
   // ===== HELPER: Solid wall at a door position =====

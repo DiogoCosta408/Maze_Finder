@@ -798,7 +798,7 @@ async function finishTwilightSequence(targetState = 'win') {
     scene.fog = new THREE.Fog(0x000000, 2, 12);
     
     gameManager.setState('mirage');
-    playerController.resetPosition(0, 3);
+    playerController.resetPosition(0, 1);
     interactionManager.clearInteractables();
     buildRoom(-1);
 

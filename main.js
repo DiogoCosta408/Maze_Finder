@@ -69,6 +69,8 @@ function buildRoom(enteredFrom = -1) {
   if (isPersistence) {
     // Render the sealed persistence room
     ({ colliders, doorTriggers, interactables } = roomGenerator.generatePersistenceRoom());
+  } else if (gameManager.state === 'island_room') {
+    ({ colliders, doorTriggers, interactables } = roomGenerator.generateIslandRoom());
   } else if (isCursed) {
     // Render the special cursed room
     ({ colliders, doorTriggers, interactables } = roomGenerator.generateCursedRoom());
@@ -96,11 +98,12 @@ function buildRoom(enteredFrom = -1) {
     // Render normal room
     ({ colliders, doorTriggers, interactables } = roomGenerator.generateRoom(
       winDoor,
-      hasTarget,
+      gameManager.state === 'ladder_room' ? false : hasTarget,
       enteredFrom,
       cursedIdx,
       persistenceIdx,
-      echoIdx
+      echoIdx,
+      gameManager.state === 'ladder_room'
     ));
   }
 
@@ -142,6 +145,15 @@ async function handleDoorTransition(doorIndex) {
     uiManager.hideMessage();
     restartGame();
     return;
+  } else if (result === 'ladder_room') {
+    playerController.resetPosition(0, 3, 0);
+    interactionManager.clearInteractables();
+    buildRoom(-1);
+    await uiManager.fadeFromBlack(500);
+    playerController.enabled = true;
+    isTransitioning = false;
+    doorCheckCooldown = 60;
+    return;
   } else if (result === 'twilight_room') {
     // Player ignored the target and went North — take them to the hole room
     playerController.resetPosition(0, 3);
@@ -155,7 +167,7 @@ async function handleDoorTransition(doorIndex) {
   }
 
   // Reset player position
-  playerController.resetPosition(0, 3);
+  playerController.resetPosition(0, 3, 0);
   interactionManager.clearInteractables();
 
   // If cursed, the logic still proceeds by building the room
@@ -228,6 +240,13 @@ function checkDoorTriggers() {
         handleTwilightFallSequence();
         return;
       }
+    } else if (doorIndex === 100) {
+      // Player fell off the island
+      const distSq = playerPos.x * playerPos.x + playerPos.z * playerPos.z;
+      if (distSq > 64) {
+        handleIslandFallSequence();
+        return;
+      }
     } else if (dx < 0.9 && dz < 0.5) {
       handleDoorTransition(doorIndex);
       return;
@@ -251,6 +270,81 @@ interactionManager.onPersistenceTargetFound = () => {
 interactionManager.onEchoTargetFound = () => {
   handleEchoSequence();
 };
+
+interactionManager.onLadderInteract = () => {
+  handleLadderSequence();
+};
+
+// ===== ISLAND LADDER SEQUENCE =====
+async function handleLadderSequence() {
+  if (isTransitioning) return;
+  isTransitioning = true;
+  playerController.enabled = false;
+
+  await uiManager.fadeToBlack(1000);
+  
+  gameManager.setState('island_room');
+  interactionManager.clearInteractables();
+  uiManager.hidePrompt();
+
+  isOuterSpace = true;
+  camera.far = 5000;
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+
+  playerController.resetPosition(0, 0, 0);
+  buildRoom(-1);
+
+  await uiManager.fadeFromBlack(1000);
+
+  playerController.enabled = true;
+  isTransitioning = false;
+}
+
+async function handleIslandFallSequence() {
+  if (isTransitioning) return;
+  isTransitioning = true;
+  playerController.enabled = false;
+
+  const fallDuration = 5000;
+  const startY = camera.position.y;
+  const endY = -150;
+  const startTime = performance.now();
+
+  uiManager.fadeToBlack(fallDuration - 500);
+
+  await new Promise((resolve) => {
+    function fallFrame() {
+      const now = performance.now();
+      const t = Math.min((now - startTime) / fallDuration, 1);
+      const eased = t * t;
+      camera.position.y = startY + (endY - startY) * eased;
+      camera.rotation.z = (Math.random() - 0.5) * t * 0.1;
+      if (t < 1) {
+        requestAnimationFrame(fallFrame);
+      } else {
+        camera.rotation.z = 0;
+        resolve();
+      }
+    }
+    fallFrame();
+  });
+
+  uiManager.showMessage('The abyss consumes you.\nRebooting...');
+  gameManager.setState('gameover');
+
+  isOuterSpace = false;
+  camera.far = 20;
+  renderer.setSize(RENDER_WIDTH, RENDER_HEIGHT, false);
+  camera.aspect = RENDER_WIDTH / RENDER_HEIGHT;
+  camera.updateProjectionMatrix();
+
+  await sleep(2500);
+
+  uiManager.hideMessage();
+  restartGame();
+}
 
 // ===== ELDRITCH SEQUENCE =====
 let starsGroup = null;
@@ -1042,7 +1136,7 @@ function animate() {
     return;
   }
 
-  if (gameManager.state === 'playing') {
+  if (gameManager.state === 'playing' || gameManager.state === 'ladder_room') {
     // Update player movement
     playerController.update(delta);
 
@@ -1088,6 +1182,10 @@ function animate() {
       playerController.enabled = !interactionManager.isInteracting && !isTransitioning;
     }
     roomGenerator.animateEchoTarget(elapsed);
+  } else if (gameManager.state === 'island_room') {
+    playerController.update(delta);
+    playerController.enabled = !isTransitioning;
+    checkDoorTriggers();
   } else if (gameManager.state === 'twilight_room') {
     playerController.update(delta);
     playerController.enabled = !isTransitioning;

@@ -135,9 +135,9 @@ export class PlayerController {
   /**
    * Reset player position and look direction.
    */
-  resetPosition(x = 0, z = 0) {
+  resetPosition(x = 0, z = 0, rotationY = 0) {
     this.camera.position.set(x, 1.6, z);
-    this.camera.rotation.set(0, 0, 0);
+    this.camera.rotation.set(0, rotationY, 0, 'YXZ');
     this.velocity.set(0, 0, 0);
     // Reset movement keys
     this.moveForward = false;

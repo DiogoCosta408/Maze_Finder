@@ -84,6 +84,12 @@ export class GameManager {
       return 'twilight_room';
     }
 
+    // Ladder check: player ignores the target and goes East (1)
+    if (this.isTargetInCurrentRoom() && doorIndex === 1) {
+      this.state = 'ladder_room';
+      return 'ladder_room';
+    }
+
     // Persistence check: if ALL previous doors were the same direction
     // and this 4th door is the persistence door, trigger the persistence event.
     if (this.doorCount === 3 && this.isPersistent() && doorIndex === this.doorHistory[0]) {

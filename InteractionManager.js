@@ -50,6 +50,8 @@ export class InteractionManager {
         } else if (this.currentTarget.type === 'echo_target') {
           // Player interacted with the echo golden orb
           if (this.onEchoTargetFound) this.onEchoTargetFound();
+        } else if (this.currentTarget.type === 'ladder') {
+          if (this.onLadderInteract) this.onLadderInteract();
         }
       }
     });

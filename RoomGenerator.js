@@ -83,7 +83,7 @@ export class RoomGenerator {
       wall: new THREE.MeshLambertMaterial({ map: createBunkerTexture('#4a4540', 20) }),
       floor: new THREE.MeshLambertMaterial({ map: createBunkerTexture('#3a3530', 15) }),
       ceiling: new THREE.MeshLambertMaterial({ map: createBunkerTexture('#353028', 12) }),
-      door: new THREE.MeshLambertMaterial({ color: 0x2a2520, emissive: 0x0a0805 }),
+      door: new THREE.MeshBasicMaterial({ color: 0x000000 }),
       doorFrame: new THREE.MeshLambertMaterial({ color: 0x5a4a35 }),
       sentinel: new THREE.MeshLambertMaterial({ color: 0xd0d0d0, emissive: 0x151515 }),
       target: new THREE.MeshLambertMaterial({ color: 0x40e870, emissive: 0x10a030 }),
@@ -124,7 +124,7 @@ export class RoomGenerator {
    * @param {number} cursedDoorIndex - Cursed door to render the special sentinel logic for.
    * @returns {{ colliders, doorTriggers, interactables }}
    */
-  generateRoom(winningDoorIndex, hasTarget, enteredFrom = -1, cursedDoorIndex = -1, persistenceDoorIndex = -1, echoDoorIndex = -1) {
+  generateRoom(winningDoorIndex, hasTarget, enteredFrom = -1, cursedDoorIndex = -1, persistenceDoorIndex = -1, echoDoorIndex = -1, hasLadder = false) {
     this.clearRoom();
 
     const group = new THREE.Group();
@@ -138,11 +138,46 @@ export class RoomGenerator {
     group.add(floor);
 
     // ===== CEILING =====
-    const ceilGeo = new THREE.PlaneGeometry(ROOM_SIZE, ROOM_SIZE);
-    const ceil = new THREE.Mesh(ceilGeo, mats.ceiling);
-    ceil.rotation.x = Math.PI / 2;
-    ceil.position.y = WALL_HEIGHT;
-    group.add(ceil);
+    if (hasLadder) {
+      const HOLE_SIZE = 2.5;
+      const halfRoom = ROOM_SIZE / 2;
+      const halfHole = HOLE_SIZE / 2;
+
+      const northCeil = new THREE.Mesh(new THREE.PlaneGeometry(ROOM_SIZE, halfRoom - halfHole), mats.ceiling);
+      northCeil.rotation.x = Math.PI / 2;
+      northCeil.position.set(0, WALL_HEIGHT, -(halfRoom + halfHole) / 2);
+      group.add(northCeil);
+
+      const southCeil = new THREE.Mesh(new THREE.PlaneGeometry(ROOM_SIZE, halfRoom - halfHole), mats.ceiling);
+      southCeil.rotation.x = Math.PI / 2;
+      southCeil.position.set(0, WALL_HEIGHT, (halfRoom + halfHole) / 2);
+      group.add(southCeil);
+
+      const sideCeilGeo = new THREE.PlaneGeometry((halfRoom - halfHole), HOLE_SIZE);
+      const eastCeil = new THREE.Mesh(sideCeilGeo, mats.ceiling);
+      eastCeil.rotation.x = Math.PI / 2;
+      eastCeil.position.set((halfRoom + halfHole) / 2, WALL_HEIGHT, 0);
+      group.add(eastCeil);
+
+      const westCeil = new THREE.Mesh(sideCeilGeo, mats.ceiling);
+      westCeil.rotation.x = Math.PI / 2;
+      westCeil.position.set(-(halfRoom + halfHole) / 2, WALL_HEIGHT, 0);
+      group.add(westCeil);
+
+      // Void visual above the hole
+      const voidGeo = new THREE.PlaneGeometry(HOLE_SIZE, HOLE_SIZE);
+      const voidMat = new THREE.MeshBasicMaterial({ color: 0x000000 });
+      const voidVisual = new THREE.Mesh(voidGeo, voidMat);
+      voidVisual.rotation.x = Math.PI / 2;
+      voidVisual.position.set(0, WALL_HEIGHT + 0.1, 0);
+      group.add(voidVisual);
+    } else {
+      const ceilGeo = new THREE.PlaneGeometry(ROOM_SIZE, ROOM_SIZE);
+      const ceil = new THREE.Mesh(ceilGeo, mats.ceiling);
+      ceil.rotation.x = Math.PI / 2;
+      ceil.position.y = WALL_HEIGHT;
+      group.add(ceil);
+    }
 
     // ===== SOLID SOUTH WALL (always solid — no backtracking) =====
     const southWall = this._createSolidWall(ROOM_SIZE, WALL_HEIGHT, WALL_THICKNESS, mats.wall);
@@ -229,12 +264,8 @@ export class RoomGenerator {
     if (hasTarget) {
       const targetGeo = new THREE.SphereGeometry(0.35, 8, 8);
       const target = new THREE.Mesh(targetGeo, mats.target);
-      // Place in a random-ish spot in the room
-      target.position.set(
-        (Math.random() - 0.5) * 4,
-        0.8 + Math.random() * 0.5,
-        (Math.random() - 0.5) * 4
-      );
+      // Place exactly in the center of the room
+      target.position.set(0, 1.2, 0);
       group.add(target);
 
       // Target light
@@ -248,6 +279,45 @@ export class RoomGenerator {
         data: { name: 'TARGET', occupation: 'Unknown Object', dialogue: 'A strange, pulsating sphere. This must be it.' },
         type: 'target',
       });
+    }
+
+    // ===== LADDER OBJECT =====
+    if (hasLadder) {
+      const ladderGroup = new THREE.Group();
+      ladderGroup.position.set(0, 0, 0);
+
+      const railGeo = new THREE.BoxGeometry(0.1, WALL_HEIGHT, 0.1);
+      const ladderMat = new THREE.MeshLambertMaterial({ color: 0x5a4a35 });
+
+      const leftRail = new THREE.Mesh(railGeo, ladderMat);
+      leftRail.position.set(-0.4, WALL_HEIGHT / 2, 0);
+      ladderGroup.add(leftRail);
+
+      const rightRail = new THREE.Mesh(railGeo, ladderMat);
+      rightRail.position.set(0.4, WALL_HEIGHT / 2, 0);
+      ladderGroup.add(rightRail);
+
+      for (let i = 1; i < 8; i++) {
+        const rungGeo = new THREE.BoxGeometry(0.8, 0.05, 0.05);
+        const rung = new THREE.Mesh(rungGeo, ladderMat);
+        rung.position.set(0, i * (WALL_HEIGHT / 8), 0);
+        ladderGroup.add(rung);
+      }
+      group.add(ladderGroup);
+
+      // Invisible interaction collider box
+      const interactGeo = new THREE.BoxGeometry(1.0, WALL_HEIGHT, 0.5);
+      const interactMat = new THREE.MeshBasicMaterial({ visible: false });
+      const interactMesh = new THREE.Mesh(interactGeo, interactMat);
+      interactMesh.position.set(0, WALL_HEIGHT / 2, 0);
+      group.add(interactMesh);
+
+      this.interactables.push({
+        mesh: interactMesh,
+        data: { name: 'Ladder', occupation: 'Way Up', dialogue: 'Climb?' },
+        type: 'ladder',
+      });
+      this.colliders.push(interactMesh);
     }
 
     // ===== LIGHTING =====
@@ -953,5 +1023,170 @@ export class RoomGenerator {
         child.position.y = 1.2 + Math.sin(time * 1.2) * 0.1;
       }
     });
+  }
+
+  generateIslandRoom() {
+    this.clearRoom();
+
+    const group = new THREE.Group();
+
+    // Ocean plane
+    const oceanGeo = new THREE.PlaneGeometry(1000, 1000);
+    const textureLoader = new THREE.TextureLoader();
+    const waterTexture = textureLoader.load('assets/water.jpg');
+    waterTexture.wrapS = THREE.RepeatWrapping;
+    waterTexture.wrapT = THREE.RepeatWrapping;
+    waterTexture.repeat.set(50, 50);
+    const oceanMat = new THREE.MeshLambertMaterial({ map: waterTexture, color: 0x555577 });
+    const ocean = new THREE.Mesh(oceanGeo, oceanMat);
+    ocean.rotation.x = -Math.PI / 2;
+    ocean.position.y = -5; // Ocean is below the island
+    group.add(ocean);
+
+    // Island mesh
+    const islandGeo = new THREE.CylinderGeometry(8, 6, 2, 32);
+    const islandMat = new THREE.MeshLambertMaterial({ color: 0x1a2a1a });
+    const island = new THREE.Mesh(islandGeo, islandMat);
+    island.position.y = -1; // Top is at y=0
+    group.add(island);
+
+    // Campfire
+    const fireGroup = new THREE.Group();
+    fireGroup.position.set(2, 0, -2); 
+    
+    // Fire light
+    const fireLight = new THREE.PointLight(0xffaa00, 1.5, 15);
+    fireLight.position.y = 0.5;
+    fireGroup.add(fireLight);
+
+    // Logs
+    for (let i = 0; i < 3; i++) {
+      const logGeo = new THREE.CylinderGeometry(0.1, 0.1, 0.8);
+      const logMat = new THREE.MeshLambertMaterial({ color: 0x3a2a1a });
+      const log = new THREE.Mesh(logGeo, logMat);
+      log.rotation.x = Math.PI / 2;
+      log.rotation.z = (i * Math.PI * 2) / 3;
+      log.position.y = 0.05;
+      fireGroup.add(log);
+    }
+    
+    // Fire mesh
+    const fireGeo = new THREE.ConeGeometry(0.3, 0.6, 4);
+    const fireMat = new THREE.MeshBasicMaterial({ color: 0xffaa00, transparent: true, opacity: 0.8 });
+    const fireMesh = new THREE.Mesh(fireGeo, fireMat);
+    fireMesh.position.y = 0.3;
+    fireGroup.add(fireMesh);
+    
+    group.add(fireGroup);
+
+    // Add trees
+    for (let i = 0; i < 5; i++) {
+      const treeGrp = new THREE.Group();
+      
+      const trunkGeo = new THREE.CylinderGeometry(0.2, 0.3, 2);
+      const trunkMat = new THREE.MeshLambertMaterial({ color: 0x3a2a1a });
+      const trunk = new THREE.Mesh(trunkGeo, trunkMat);
+      trunk.position.y = 1;
+      treeGrp.add(trunk);
+      
+      const leavesGeo = new THREE.ConeGeometry(1.5, 3, 8);
+      const leavesMat = new THREE.MeshLambertMaterial({ color: 0x0a3a1a });
+      const leaves = new THREE.Mesh(leavesGeo, leavesMat);
+      leaves.position.y = 2.5;
+      treeGrp.add(leaves);
+      
+      const angle = Math.random() * Math.PI * 2;
+      const radius = 2 + Math.random() * 4;
+      treeGrp.position.set(Math.cos(angle) * radius, 0, Math.sin(angle) * radius);
+      
+      group.add(treeGrp);
+    }
+
+    // Add rocks
+    for (let i = 0; i < 8; i++) {
+      const rockGeo = new THREE.DodecahedronGeometry(0.5 + Math.random() * 0.5);
+      const rockMat = new THREE.MeshLambertMaterial({ color: 0x444444 });
+      const rock = new THREE.Mesh(rockGeo, rockMat);
+      const angle = Math.random() * Math.PI * 2;
+      const radius = 3 + Math.random() * 4;
+      rock.position.set(Math.cos(angle) * radius, 0, Math.sin(angle) * radius);
+      rock.rotation.set(Math.random(), Math.random(), Math.random());
+      group.add(rock);
+    }
+
+    // ===== MOON (From empty-magnetosphere) =====
+    const moonLight = new THREE.DirectionalLight(0xccccff, 0.4);
+    moonLight.position.set(0, 50, -1000);
+    group.add(moonLight);
+
+    const moonGeo = new THREE.SphereGeometry(40, 32, 32);
+    const moonTexture = textureLoader.load('assets/moon_2k.jpg');
+    const moonMat = new THREE.MeshBasicMaterial({ 
+      map: moonTexture, 
+      color: 0xffffdd, 
+      fog: false 
+    });
+    const moonMesh = new THREE.Mesh(moonGeo, moonMat);
+    moonMesh.position.set(0, 300, -1000);
+    group.add(moonMesh);
+
+    // ===== STARS (From empty-magnetosphere) =====
+    const count = 5000;
+    const MIN_RADIUS = 1500;
+    const MAX_RADIUS = 4000;
+    const positions = new Float32Array(count * 3);
+
+    for (let i = 0; i < count; i++) {
+      // Spherical distribution
+      const r = MIN_RADIUS + Math.random() * (MAX_RADIUS - MIN_RADIUS);
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.acos((Math.random() * 2) - 1);
+
+      positions[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+      positions[i * 3 + 1] = r * Math.cos(phi);
+      positions[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+    }
+
+    const starsGeo = new THREE.BufferGeometry();
+    starsGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const starsMat = new THREE.PointsMaterial({
+      size: 2.5,
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.9,
+      sizeAttenuation: true,
+      fog: false
+    });
+    const stars = new THREE.Points(starsGeo, starsMat);
+    stars.userData.isStarfield = true;
+    group.add(stars);
+
+    const ambient = new THREE.AmbientLight(0x101525, 0.8);
+    this.scene.add(ambient);
+    this.lights.push(ambient);
+
+    this.scene.add(group);
+    this.currentRoomGroup = group;
+
+    // Remove background walls, fog
+    this.scene.background = new THREE.Color(0x000000);
+    this.scene.fog = null;
+
+    // Invisible trigger volume for falling off
+    const triggerGeo = new THREE.PlaneGeometry(100, 100);
+    const triggerMat = new THREE.MeshBasicMaterial({ visible: false });
+    const trigger = new THREE.Mesh(triggerGeo, triggerMat);
+    trigger.rotation.x = -Math.PI / 2;
+    trigger.position.y = -2; // slightly below island
+    group.add(trigger);
+    
+    // We add this to doorTriggers so the main loop can detect it
+    this.doorTriggers.push({ mesh: trigger, doorIndex: 100 });
+
+    return {
+      colliders: [], // No colliders, player can walk off
+      doorTriggers: this.doorTriggers,
+      interactables: []
+    };
   }
 }

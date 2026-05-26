@@ -53,15 +53,24 @@ let isBeingChased = false;
 let scpHidingDoorIndex = -1;
 let scpAudio = null;
 window.scpAnimations = null;
-window.scpMixers = [];
+window.scpMixer = null;
 
 let mainAudio = null;
+let cryingAudio = null;
+let wavesAudio = null;
+let breathAudio = null;
 function stopMainAudio() {
   if (mainAudio && !mainAudio.paused) {
     fadeOutAudio(mainAudio, 1500);
   }
   if (typeof scpAudio !== 'undefined' && scpAudio && !scpAudio.paused) {
     fadeOutAudio(scpAudio, 1500);
+  }
+  if (cryingAudio && !cryingAudio.paused) {
+    fadeOutAudio(cryingAudio, 1500);
+  }
+  if (wavesAudio && !wavesAudio.paused) {
+    fadeOutAudio(wavesAudio, 1500);
   }
 }
 
@@ -70,16 +79,23 @@ gltfLoader.load('assets/3D-models/amnesia.glb', (gltf) => {
   scpModel = gltf.scene;
   if (gltf.animations && gltf.animations.length > 0) {
     window.scpAnimations = gltf.animations;
+    window.scpMixer = new THREE.AnimationMixer(scpModel);
+    const action = window.scpMixer.clipAction(gltf.animations[0]);
+    action.play();
+    window.scpMixer.update(0.1); // Force first frame so bounds are accurate
   }
   
-  // Calculate original size and scale it to fit a ~2.2 unit height (slightly taller than the player)
+  // Calculate original size
   const box = new THREE.Box3().setFromObject(scpModel);
   const size = new THREE.Vector3();
   box.getSize(size);
   
-  const targetHeight = 2.2;
-  const scaleFactor = targetHeight / size.y;
-  scpModel.scale.set(scaleFactor, scaleFactor, scaleFactor);
+  const targetHeight = 1.2;
+  const currentHeight = size.y > 0 ? size.y : 1;
+  const scaleFactor = targetHeight / currentHeight;
+  
+  // Multiply instead of overwrite to preserve original native scale
+  scpModel.scale.multiplyScalar(scaleFactor);
 });
 
 // ===== TWILIGHT STATE =====
@@ -165,14 +181,14 @@ async function handleDoorTransition(doorIndex) {
 
   playerController.enabled = false;
 
-  // Fade to black
-  await uiManager.fadeToBlack(500);
-
   // If chased and picked the wrong door, jump scare!
   if (isBeingChased && doorIndex === scpHidingDoorIndex) {
     handleScpDeathSequence();
     return;
   }
+
+  // Fade to black
+  await uiManager.fadeToBlack(500);
 
   // Update game state
   const result = gameManager.transitionDoor(doorIndex);
@@ -205,6 +221,9 @@ async function handleDoorTransition(doorIndex) {
     if (twilightShadowMesh) { scene.remove(twilightShadowMesh); twilightShadowMesh = null; }
     document.getElementById('game-canvas').classList.remove('twilight-real');
     scene.background = new THREE.Color(0x0a0804);
+    camera.far = 40;
+    camera.updateProjectionMatrix();
+    scene.fog = new THREE.Fog(0x0a0804, 2, 40); // Push fog back to see SCP at 20m
 
     if (!scpAudio) {
       scpAudio = new Audio("assets/The Whispers Of Xel'lotath.mp3");
@@ -213,6 +232,15 @@ async function handleDoorTransition(doorIndex) {
     }
     scpAudio.play().catch(e => console.warn('SCP audio failed:', e));
     fadeInAudio(scpAudio, 2000, 0.25);
+
+    if (window.scpMixer && window.scpAnimations) {
+      const distressAnim = window.scpAnimations.find(a => a.name === '096_DistressTest');
+      if (distressAnim) {
+        window.scpMixer.stopAllAction();
+        const action = window.scpMixer.clipAction(distressAnim);
+        action.play();
+      }
+    }
 
     playerController.resetPosition(0, 0, 0);
     interactionManager.clearInteractables();
@@ -253,6 +281,15 @@ async function handleDoorTransition(doorIndex) {
     const enteredFromIdx = result === 'ladder_room' ? -1 : (doorIndex === 0 ? 0 : doorIndex === 1 ? 2 : 1);
     options = options.filter(idx => idx !== enteredFromIdx);
     scpHidingDoorIndex = options[Math.floor(Math.random() * options.length)];
+
+    if (window.scpMixer && window.scpAnimations) {
+      const idleAnim = window.scpAnimations.find(a => a.name === '096_Idle');
+      if (idleAnim) {
+        window.scpMixer.stopAllAction();
+        const action = window.scpMixer.clipAction(idleAnim);
+        action.play();
+      }
+    }
   }
 
   // If cursed, the logic still proceeds by building the room
@@ -268,35 +305,104 @@ async function handleDoorTransition(doorIndex) {
 }
 
 async function handleScpDeathSequence() {
-  if (isTransitioning) return;
-  isTransitioning = true;
   playerController.enabled = false;
-  stopMainAudio();
+  
+  // Instantly cut all ambient audio to maximize jump scare volume
+  if (mainAudio) mainAudio.pause();
+  if (scpAudio) scpAudio.pause();
+  if (cryingAudio) cryingAudio.pause();
+  if (wavesAudio) wavesAudio.pause();
+  if (breathAudio) breathAudio.pause();
 
-  if (scpAudio && !scpAudio.paused) {
-    fadeOutAudio(scpAudio, 1000);
-  }
+  // Fade from black immediately so the player can see him down the hall
+  uiManager.fadeFromBlack(0);
 
   if (scpModel) {
     scene.add(scpModel);
     
-    // Position SCP right in front of camera
     const camDir = new THREE.Vector3();
     camera.getWorldDirection(camDir);
-    const scarePos = camera.position.clone().add(camDir.multiplyScalar(1.5));
-    scpModel.position.copy(scarePos);
-    scpModel.lookAt(camera.position);
-    scpModel.position.y -= 1.5; 
+    camDir.y = 0;
+    camDir.normalize();
+
+    // Use current position instead of teleporting
+    const startPos = scpModel.position.clone();
+    startPos.y = 0; 
+    
+    const endPos = camera.position.clone().add(camDir.clone().multiplyScalar(1.2));
+    endPos.y = 0;
+
+    scpModel.lookAt(new THREE.Vector3(camera.position.x, 0, camera.position.z));
+
+    if (window.scpMixer && window.scpAnimations) {
+      const idleAnim = window.scpAnimations.find(a => a.name === '096_Idle');
+      if (idleAnim) {
+        window.scpMixer.stopAllAction();
+        const action = window.scpMixer.clipAction(idleAnim);
+        action.play();
+      }
+    }
+
+    // Add a dim spotlight to reveal it in the distance
+    const revealLight = new THREE.SpotLight(0xffffff, 2.0, 20, Math.PI / 8, 0.5, 1);
+    revealLight.position.copy(camera.position);
+    revealLight.target = scpModel;
+    scene.add(revealLight);
+    scene.add(revealLight.target);
+
+    // Pause to let player see it
+    await sleep(800);
+
+    if (window.scpMixer && window.scpAnimations) {
+      const sprintAnim = window.scpAnimations.find(a => a.name === '096_Sprint');
+      if (sprintAnim) {
+        window.scpMixer.stopAllAction();
+        const action = window.scpMixer.clipAction(sprintAnim);
+        action.timeScale = 3.0; // Play 3x faster to match the extreme speed
+        action.play();
+      }
+    }
+
+    // Play jump scare sound multiple times to boost gain
+    const scareAudio = new Audio('assets/wrong_door_crossed.mp3');
+    scareAudio.play().catch(e => console.warn('Scare audio blocked:', e));
+    const scareAudio2 = new Audio('assets/wrong_door_crossed.mp3');
+    scareAudio2.play().catch(e => {});
+    const scareAudio3 = new Audio('assets/wrong_door_crossed.mp3');
+    scareAudio3.play().catch(e => {});
+
+    const runDuration = 350; // sprint duration in ms
+    const startTime = performance.now();
+    await new Promise((resolve) => {
+      function runFrame() {
+        const now = performance.now();
+        const t = Math.min((now - startTime) / runDuration, 1);
+        const easeInCubic = t * t * t;
+
+        scpModel.position.lerpVectors(startPos, endPos, easeInCubic);
+        
+        if (t < 1) {
+          requestAnimationFrame(runFrame);
+        } else {
+          resolve();
+        }
+      }
+      runFrame();
+    });
+
+    scene.remove(revealLight);
+    scene.remove(revealLight.target);
   }
 
-  // Flash red light
+  // Flash red light when it reaches the player
   const scareLight = new THREE.PointLight(0xff0000, 10, 10);
+  scareLight.name = 'scareLight';
   scareLight.position.copy(camera.position);
   scene.add(scareLight);
 
-  uiManager.showMessage("SCP-096 caught you.\nGAME OVER", 4000);
+  uiManager.showMessage("You were chacinated by the monster.\nGAME OVER", 4000);
   
-  await sleep(1000); 
+  await sleep(1500); 
 
   await uiManager.fadeToBlack(500);
 
@@ -347,6 +453,19 @@ async function restartGame() {
     mainAudio.play().catch(e => console.warn('Main audio play failed:', e));
     fadeInAudio(mainAudio, 2000, 0.25);
   }
+
+  if (scpModel && scpModel.parent === scene) {
+    scene.remove(scpModel);
+  }
+
+  const oldScareLight = scene.getObjectByName('scareLight');
+  if (oldScareLight) {
+    scene.remove(oldScareLight);
+  }
+
+  camera.far = 20;
+  camera.updateProjectionMatrix();
+  scene.fog = new THREE.Fog(0x0a0804, 2, 12);
 
   playerController.resetPosition(0, 3);
   buildRoom(-1);
@@ -434,6 +553,14 @@ async function handleLadderSequence() {
   isOuterSpace = true;
   scene.fog = null;
   camera.far = 5000;
+
+  if (!wavesAudio) {
+    wavesAudio = new Audio('assets/sea_waves.mp3');
+    wavesAudio.loop = true;
+  }
+  wavesAudio.volume = 0;
+  wavesAudio.play().catch(e => console.warn('Waves audio blocked:', e));
+  fadeInAudio(wavesAudio, 2000, 0.5);
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
@@ -451,6 +578,10 @@ async function handleIslandFallSequence() {
   if (isTransitioning) return;
   isTransitioning = true;
   playerController.enabled = false;
+
+  if (wavesAudio && !wavesAudio.paused) {
+    fadeOutAudio(wavesAudio, 4000);
+  }
 
   const fallDuration = 5000;
   const startY = camera.position.y;
@@ -484,6 +615,7 @@ async function handleIslandFallSequence() {
   renderer.setSize(RENDER_WIDTH, RENDER_HEIGHT, false);
   camera.aspect = RENDER_WIDTH / RENDER_HEIGHT;
   camera.updateProjectionMatrix();
+  scene.fog = new THREE.Fog(0x0a0804, 2, 12);
 
   await sleep(2500);
 
@@ -1324,18 +1456,45 @@ function animate() {
       if (dot > 0.8) {
         isBeingChased = true;
         
-        // Wait 0.25 seconds before showing message and vanishing
+        // 0.1s delay
         setTimeout(() => {
           if (gameManager.state === 'scp_room') {
             uiManager.showMessage("It saw you looking...", 2000);
             setTimeout(() => uiManager.hideMessage(), 2000);
+
+            breathAudio = new Audio('assets/egg.mp3');
+            breathAudio.play().catch(e => console.warn('Breath audio blocked:', e));
             
             const scpMesh = scene.getObjectByName('scp_clone');
             if (scpMesh && scpMesh.parent) {
               scpMesh.parent.remove(scpMesh);
             }
           }
-        }, 250);
+        }, 100);
+      }
+    }
+
+    if (gameManager.state === 'playing' && isBeingChased && scpHidingDoorIndex !== -1 && scpModel && !isTransitioning) {
+      if (!cryingAudio) {
+        cryingAudio = new Audio('assets/crying_amnesia.mp3');
+        cryingAudio.loop = true;
+        cryingAudio.volume = 0;
+      }
+      if (cryingAudio.paused) {
+        cryingAudio.play().catch(e => {});
+      }
+      const scpPos = new THREE.Vector3();
+      scpModel.getWorldPosition(scpPos);
+      const dist = camera.position.distanceTo(scpPos);
+      // SCP is now 20m behind the door. Max distance (opposite door) is ~30m, scp door is ~20m.
+      // Use cubic dropoff to make it significantly quieter at the wrong doors.
+      let normalizedDist = Math.max(0.0, Math.min(1.0, (dist - 20) / 10));
+      let closeness = 1.0 - normalizedDist;
+      let vol = 0.15 + Math.pow(closeness, 3) * 0.85;
+      cryingAudio.volume = vol;
+    } else {
+      if (cryingAudio && !cryingAudio.paused) {
+        cryingAudio.pause();
       }
     }
 
@@ -1348,7 +1507,7 @@ function animate() {
     }
     
     // Update SCP animations
-    window.scpMixers.forEach(mixer => mixer.update(delta));
+    if (window.scpMixer) window.scpMixer.update(delta);
 
     // Freeze movement during dialogue
     playerController.enabled = !interactionManager.isInteracting && !isTransitioning;
@@ -1402,6 +1561,8 @@ function animate() {
     if (doorCheckCooldown > 0) doorCheckCooldown--;
     checkDoorTriggers();
     roomGenerator.animateMirageRoom(elapsed);
+  } else if (gameManager.state === 'scp_death') {
+    if (window.scpMixer) window.scpMixer.update(delta);
   }
 
   if (eyesAnim && eyesGroup) {

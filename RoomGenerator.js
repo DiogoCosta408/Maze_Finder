@@ -208,21 +208,23 @@ export class RoomGenerator {
           doorMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.6 });
           
           if (scpModel) {
-            const scpHidden = scpModel.clone();
-            
-            let scpPos, scpRot;
+            let scpPos;
             if (config.axis === 'z') {
-              scpPos = new THREE.Vector3(0, 0, config.pos.z + config.sign * 1.5);
-              scpRot = config.sign > 0 ? 0 : Math.PI; // Face inward towards door
+              scpPos = new THREE.Vector3(1.2, 0, config.pos.z + (config.sign * 20.0));
             } else {
-              scpPos = new THREE.Vector3(config.pos.x + config.sign * 1.5, 0, 0);
-              scpRot = config.sign > 0 ? -Math.PI / 2 : Math.PI / 2; // Face inward towards door
+              scpPos = new THREE.Vector3(config.pos.x + (config.sign * 20.0), 0, 1.2);
             }
             
-            scpHidden.position.copy(scpPos);
-            scpHidden.rotation.y = scpRot;
+            scpModel.position.copy(scpPos);
+            scpModel.lookAt(new THREE.Vector3(0, 0, 0));
             
-            group.add(scpHidden);
+            group.add(scpModel);
+
+            const faintLight = new THREE.PointLight(0xffffff, 0.15, 6);
+            faintLight.position.copy(scpPos);
+            faintLight.position.y += 2.0; 
+            faintLight.position.add(new THREE.Vector3(0, 0, -config.sign * 2.0)); // push light slightly towards the room so it illuminates his front
+            group.add(faintLight);
           }
         }
 
@@ -231,15 +233,15 @@ export class RoomGenerator {
         frameParts.forEach((f) => group.add(f));
         group.add(doorMesh);
 
-        // Door trigger zone (invisible, for detecting player walking through)
-        const triggerGeo = new THREE.BoxGeometry(DOOR_WIDTH, DOOR_HEIGHT, 0.8);
+        // Door trigger zone (thinner, exactly at the wall)
+        const triggerGeo = new THREE.BoxGeometry(DOOR_WIDTH, DOOR_HEIGHT, 0.4);
         const triggerMat = new THREE.MeshBasicMaterial({ visible: false });
         const trigger = new THREE.Mesh(triggerGeo, triggerMat);
 
         if (config.axis === 'z') {
-          trigger.position.set(config.pos.x, DOOR_HEIGHT / 2, config.pos.z * 0.95);
+          trigger.position.set(config.pos.x, DOOR_HEIGHT / 2, config.pos.z);
         } else {
-          trigger.position.set(config.pos.x * 0.95, DOOR_HEIGHT / 2, config.pos.z);
+          trigger.position.set(config.pos.x, DOOR_HEIGHT / 2, config.pos.z);
         }
         group.add(trigger);
         this.doorTriggers.push({ mesh: trigger, doorIndex: i });
@@ -268,6 +270,13 @@ export class RoomGenerator {
         sentinelMat = new THREE.MeshLambertMaterial({ color: 0x6a2020, emissive: 0x300000 });
       } else {
         sentinelMat = mats.sentinel;
+      }
+
+      if (scpHidingDoorIndex !== -1) { // isDarkRoom
+        if (!isEchoSentinel && !isPersistenceSentinel && !isCursedSentinel) {
+          sentinelMat = sentinelMat.clone();
+          sentinelMat.emissive = new THREE.Color(0x333333);
+        }
       }
 
       const sentinel = this._createSentinel(config, sentinelMat);
@@ -344,44 +353,57 @@ export class RoomGenerator {
     }
 
     // ===== LIGHTING =====
-    // Central dim point light
-    const centerLight = new THREE.PointLight(0xd4a050, 15, ROOM_SIZE * 1.2);
-    centerLight.position.set(0, WALL_HEIGHT - 0.3, 0);
-    this.scene.add(centerLight);
-    this.lights.push(centerLight);
+    const isDarkRoom = scpHidingDoorIndex !== -1;
 
-    // Ambient fill
-    const ambient = new THREE.AmbientLight(0x1a1510, 0.6);
-    this.scene.add(ambient);
-    this.lights.push(ambient);
+    if (isDarkRoom) {
+      const ambient = new THREE.AmbientLight(0x202020, 0.6);
+      this.scene.add(ambient);
+      this.lights.push(ambient);
 
-    // Small lights near each door
-    for (let i = 0; i < 3; i++) {
-      if (i === enteredFrom) continue;
-      const config = DOOR_CONFIGS[i];
-      const isCursedDoor = (i === cursedDoorIndex);
-      const isPersistenceDoor = (i === persistenceDoorIndex);
-      const isEchoDoor = (i === echoDoorIndex);
-      let lightColor, lightIntensity;
-      if (isEchoDoor) {
-        lightColor = 0xdda020;
-        lightIntensity = 0.9;
-      } else if (isPersistenceDoor) {
-        lightColor = 0x2255cc;
-        lightIntensity = 0.8;
-      } else if (isCursedDoor) {
-        lightColor = 0xff2200;
-        lightIntensity = 0.8;
-      } else {
-        lightColor = 0xa08040;
-        lightIntensity = 0.4;
+      const pointLight = new THREE.PointLight(0x808080, 1.0, ROOM_SIZE * 1.2);
+      pointLight.position.set(0, WALL_HEIGHT - 0.5, 0);
+      this.scene.add(pointLight);
+      this.lights.push(pointLight);
+    } else {
+      // Central dim point light
+      const centerLight = new THREE.PointLight(0xd4a050, 15, ROOM_SIZE * 1.2);
+      centerLight.position.set(0, WALL_HEIGHT - 0.3, 0);
+      this.scene.add(centerLight);
+      this.lights.push(centerLight);
+
+      // Ambient fill
+      const ambient = new THREE.AmbientLight(0x1a1510, 0.6);
+      this.scene.add(ambient);
+      this.lights.push(ambient);
+
+      // Small lights near each door
+      for (let i = 0; i < 3; i++) {
+        if (i === enteredFrom) continue;
+        const config = DOOR_CONFIGS[i];
+        const isCursedDoor = (i === cursedDoorIndex);
+        const isPersistenceDoor = (i === persistenceDoorIndex);
+        const isEchoDoor = (i === echoDoorIndex);
+        let lightColor, lightIntensity;
+        if (isEchoDoor) {
+          lightColor = 0xdda020;
+          lightIntensity = 0.9;
+        } else if (isPersistenceDoor) {
+          lightColor = 0x2255cc;
+          lightIntensity = 0.8;
+        } else if (isCursedDoor) {
+          lightColor = 0xff2200;
+          lightIntensity = 0.8;
+        } else {
+          lightColor = 0xa08040;
+          lightIntensity = 0.4;
+        }
+        const dLight = new THREE.PointLight(lightColor, lightIntensity, 4);
+        const lx = config.pos.x * 0.85;
+        const lz = config.pos.z * 0.85;
+        dLight.position.set(lx, WALL_HEIGHT - 0.5, lz);
+        this.scene.add(dLight);
+        this.lights.push(dLight);
       }
-      const dLight = new THREE.PointLight(lightColor, lightIntensity, 4);
-      const lx = config.pos.x * 0.85;
-      const lz = config.pos.z * 0.85;
-      dLight.position.set(lx, WALL_HEIGHT - 0.5, lz);
-      this.scene.add(dLight);
-      this.lights.push(dLight);
     }
 
     this.scene.add(group);
@@ -444,20 +466,20 @@ export class RoomGenerator {
 
     // ===== SCP MODEL =====
     if (scpModel) {
-      const scp = scpModel.clone();
-      scp.name = 'scp_clone';
-      // SCP stands close to the south wall (z=5) facing North towards the player (y=0)
-      scp.position.set(0, 0, 4.5);
-      scp.rotation.y = 0; 
-      group.add(scp);
+      scpModel.name = 'scp_clone'; // maintain name for vanishing logic
+      // SCP stands close to the south wall (z=5) facing North towards the player
+      scpModel.position.set(0, 0, 4.5);
+      scpModel.rotation.y = Math.PI; 
+      
+      group.add(scpModel);
     }
 
     // ===== LIGHTING (DIM) =====
-    const ambient = new THREE.AmbientLight(0x282828, 0.7);
+    const ambient = new THREE.AmbientLight(0x202020, 0.6);
     this.scene.add(ambient);
     this.lights.push(ambient);
 
-    const pointLight = new THREE.PointLight(0xa0a0a0, 1.2, ROOM_SIZE * 1.8);
+    const pointLight = new THREE.PointLight(0x808080, 1.0, ROOM_SIZE * 1.2);
     pointLight.position.set(0, WALL_HEIGHT - 0.5, 0);
     this.scene.add(pointLight);
     this.lights.push(pointLight);
@@ -1131,7 +1153,21 @@ export class RoomGenerator {
 
     const group = new THREE.Group();
 
-    // Ocean removed per user request
+    // Ocean mesh using water.jpg
+    const textureLoader = new THREE.TextureLoader();
+    const waterTexture = textureLoader.load('textures/water.jpg');
+    waterTexture.wrapS = THREE.RepeatWrapping;
+    waterTexture.wrapT = THREE.RepeatWrapping;
+    waterTexture.repeat.set(16, 16);
+    waterTexture.colorSpace = THREE.SRGBColorSpace;
+    
+    const oceanGeo = new THREE.PlaneGeometry(500, 500);
+    const oceanMat = new THREE.MeshLambertMaterial({ map: waterTexture, color: 0x88aaff });
+    const ocean = new THREE.Mesh(oceanGeo, oceanMat);
+    ocean.rotation.x = -Math.PI / 2;
+    ocean.position.y = -1.5; 
+    group.add(ocean);
+
     // Island mesh
     const islandGeo = new THREE.CylinderGeometry(8, 6, 2, 32);
     const islandMat = new THREE.MeshLambertMaterial({ color: 0x1a2a1a });

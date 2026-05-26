@@ -136,7 +136,8 @@ export class GameManager {
     this.doorHistory.push(doorIndex);
     this.doorCount++;
     this.currentDepth++;
-    return this.doorCount > this.maxDoors ? 'gameover' : 'playing';
+    this.state = this.doorCount > this.maxDoors ? 'gameover' : 'playing';
+    return this.state;
   }
 
   /**

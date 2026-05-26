@@ -124,7 +124,7 @@ export class RoomGenerator {
    * @param {number} cursedDoorIndex - Cursed door to render the special sentinel logic for.
    * @returns {{ colliders, doorTriggers, interactables }}
    */
-  generateRoom(winningDoorIndex, hasTarget, enteredFrom = -1, cursedDoorIndex = -1, persistenceDoorIndex = -1, echoDoorIndex = -1, hasLadder = false) {
+  generateRoom(winningDoorIndex, hasTarget, enteredFrom = -1, cursedDoorIndex = -1, persistenceDoorIndex = -1, echoDoorIndex = -1, hasLadder = false, scpHidingDoorIndex = -1, scpModel = null) {
     this.clearRoom();
 
     const group = new THREE.Group();
@@ -203,7 +203,30 @@ export class RoomGenerator {
         this.colliders.push(wall);
       } else {
         // Wall with door opening
-        const { wallParts, doorMesh, frameParts } = this._createDoorWall(config, mats);
+        let doorMat = mats.door;
+        if (scpHidingDoorIndex === i) {
+          doorMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.6 });
+          
+          if (scpModel) {
+            const scpHidden = scpModel.clone();
+            
+            let scpPos, scpRot;
+            if (config.axis === 'z') {
+              scpPos = new THREE.Vector3(0, 0, config.pos.z + config.sign * 1.5);
+              scpRot = config.sign > 0 ? 0 : Math.PI; // Face inward towards door
+            } else {
+              scpPos = new THREE.Vector3(config.pos.x + config.sign * 1.5, 0, 0);
+              scpRot = config.sign > 0 ? -Math.PI / 2 : Math.PI / 2; // Face inward towards door
+            }
+            
+            scpHidden.position.copy(scpPos);
+            scpHidden.rotation.y = scpRot;
+            
+            group.add(scpHidden);
+          }
+        }
+
+        const { wallParts, doorMesh, frameParts } = this._createDoorWall(config, mats, doorMat);
         wallParts.forEach((w) => { group.add(w); this.colliders.push(w); });
         frameParts.forEach((f) => group.add(f));
         group.add(doorMesh);
@@ -360,6 +383,84 @@ export class RoomGenerator {
       this.scene.add(dLight);
       this.lights.push(dLight);
     }
+
+    this.scene.add(group);
+    this.currentRoomGroup = group;
+
+    return {
+      colliders: this.colliders,
+      doorTriggers: this.doorTriggers,
+      interactables: this.interactables,
+    };
+  }
+
+  /**
+   * Generate the SCP-096 trigger room.
+   */
+  generateScpRoom(scpModel) {
+    this.clearRoom();
+    const group = new THREE.Group();
+    const mats = this._createMaterials();
+
+    // ===== FLOOR =====
+    const floorGeo = new THREE.PlaneGeometry(ROOM_SIZE, ROOM_SIZE);
+    const floor = new THREE.Mesh(floorGeo, mats.floor);
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.y = 0;
+    group.add(floor);
+
+    // ===== CEILING =====
+    const ceilGeo = new THREE.PlaneGeometry(ROOM_SIZE, ROOM_SIZE);
+    const ceil = new THREE.Mesh(ceilGeo, mats.ceiling);
+    ceil.rotation.x = Math.PI / 2;
+    ceil.position.y = WALL_HEIGHT;
+    group.add(ceil);
+
+    // ===== SOLID SOUTH WALL =====
+    const southWall = this._createSolidWall(ROOM_SIZE, WALL_HEIGHT, WALL_THICKNESS, mats.wall);
+    southWall.position.set(0, WALL_HEIGHT / 2, ROOM_SIZE / 2);
+    group.add(southWall);
+    this.colliders.push(southWall);
+
+    // ===== DOOR WALLS (North, East, West) =====
+    for (let i = 0; i < 3; i++) {
+      const config = DOOR_CONFIGS[i];
+      const { wallParts, doorMesh, frameParts } = this._createDoorWall(config, mats);
+      wallParts.forEach((w) => { group.add(w); this.colliders.push(w); });
+      frameParts.forEach((f) => group.add(f));
+      group.add(doorMesh);
+
+      const triggerGeo = new THREE.BoxGeometry(DOOR_WIDTH, DOOR_HEIGHT, 0.8);
+      const triggerMat = new THREE.MeshBasicMaterial({ visible: false });
+      const trigger = new THREE.Mesh(triggerGeo, triggerMat);
+      if (config.axis === 'z') {
+        trigger.position.set(config.pos.x, DOOR_HEIGHT / 2, config.pos.z * 0.95);
+      } else {
+        trigger.position.set(config.pos.x * 0.95, DOOR_HEIGHT / 2, config.pos.z);
+      }
+      group.add(trigger);
+      this.doorTriggers.push({ mesh: trigger, doorIndex: i });
+    }
+
+    // ===== SCP MODEL =====
+    if (scpModel) {
+      const scp = scpModel.clone();
+      scp.name = 'scp_clone';
+      // SCP stands close to the south wall (z=5) facing North towards the player (y=0)
+      scp.position.set(0, 0, 4.5);
+      scp.rotation.y = 0; 
+      group.add(scp);
+    }
+
+    // ===== LIGHTING (DIM) =====
+    const ambient = new THREE.AmbientLight(0x282828, 0.7);
+    this.scene.add(ambient);
+    this.lights.push(ambient);
+
+    const pointLight = new THREE.PointLight(0xa0a0a0, 1.2, ROOM_SIZE * 1.8);
+    pointLight.position.set(0, WALL_HEIGHT - 0.5, 0);
+    this.scene.add(pointLight);
+    this.lights.push(pointLight);
 
     this.scene.add(group);
     this.currentRoomGroup = group;
@@ -866,7 +967,7 @@ export class RoomGenerator {
   }
 
   // ===== HELPER: Wall with door opening =====
-  _createDoorWall(config, mats) {
+  _createDoorWall(config, mats, doorMaterial = mats.door) {
     const isZ = config.axis === 'z';
     const halfRoom = ROOM_SIZE / 2;
     const halfDoor = DOOR_WIDTH / 2;
@@ -979,12 +1080,12 @@ export class RoomGenerator {
     let doorMesh;
     if (isZ) {
       const dGeo = new THREE.PlaneGeometry(DOOR_WIDTH, DOOR_HEIGHT);
-      doorMesh = new THREE.Mesh(dGeo, mats.door);
+      doorMesh = new THREE.Mesh(dGeo, doorMaterial);
       doorMesh.position.set(0, DOOR_HEIGHT / 2, config.pos.z + config.sign * 0.01);
       if (config.sign > 0) doorMesh.rotation.y = Math.PI;
     } else {
       const dGeo = new THREE.PlaneGeometry(DOOR_WIDTH, DOOR_HEIGHT);
-      doorMesh = new THREE.Mesh(dGeo, mats.door);
+      doorMesh = new THREE.Mesh(dGeo, doorMaterial);
       doorMesh.position.set(config.pos.x + config.sign * 0.01, DOOR_HEIGHT / 2, 0);
       doorMesh.rotation.y = config.sign > 0 ? -Math.PI / 2 : Math.PI / 2;
     }
@@ -1030,19 +1131,7 @@ export class RoomGenerator {
 
     const group = new THREE.Group();
 
-    // Ocean plane
-    const oceanGeo = new THREE.PlaneGeometry(1000, 1000);
-    const textureLoader = new THREE.TextureLoader();
-    const waterTexture = textureLoader.load('assets/water.jpg');
-    waterTexture.wrapS = THREE.RepeatWrapping;
-    waterTexture.wrapT = THREE.RepeatWrapping;
-    waterTexture.repeat.set(50, 50);
-    const oceanMat = new THREE.MeshLambertMaterial({ map: waterTexture, color: 0x555577 });
-    const ocean = new THREE.Mesh(oceanGeo, oceanMat);
-    ocean.rotation.x = -Math.PI / 2;
-    ocean.position.y = -5; // Ocean is below the island
-    group.add(ocean);
-
+    // Ocean removed per user request
     // Island mesh
     const islandGeo = new THREE.CylinderGeometry(8, 6, 2, 32);
     const islandMat = new THREE.MeshLambertMaterial({ color: 0x1a2a1a });
@@ -1055,7 +1144,7 @@ export class RoomGenerator {
     fireGroup.position.set(2, 0, -2); 
     
     // Fire light
-    const fireLight = new THREE.PointLight(0xffaa00, 1.5, 15);
+    const fireLight = new THREE.PointLight(0xffaa00, 2.5, 30);
     fireLight.position.y = 0.5;
     fireGroup.add(fireLight);
 

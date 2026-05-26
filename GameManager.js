@@ -84,10 +84,29 @@ export class GameManager {
       return 'twilight_room';
     }
 
+    // If in twilight void (original tab), walking into white door (98) triggers scp_room
+    if (this.state === 'twilight') {
+      if (doorIndex === 98) {
+        this.state = 'scp_room';
+        // Reset the maze for the alternate dark dimension
+        this.doorHistory = [];
+        this.doorCount = 0;
+        this.currentDepth = 0;
+        this.onWinningPath = true;
+        this.generateWinningPath();
+        return 'scp_room';
+      }
+    }
+
     // Ladder check: player ignores the target and goes East (1)
-    if (this.isTargetInCurrentRoom() && doorIndex === 1) {
+    if (this.onWinningPath && this.currentDepth === this.winningPath.length && doorIndex === 1) {
       this.state = 'ladder_room';
       return 'ladder_room';
+    }
+
+    if (this.state === 'ladder_room') {
+      // Used to trigger SCP here, but now triggered by white door in twilight.
+      // Can fall through to regular door handling below if needed, though they shouldn't leave easily.
     }
 
     // Persistence check: if ALL previous doors were the same direction

@@ -47,11 +47,47 @@ const interactionManager = new InteractionManager(camera, uiManager);
 let isTransitioning = false;
 let doorCheckCooldown = 0;
 
+// ===== SCP-096 STATE =====
+let scpModel = null;
+let isBeingChased = false;
+let scpHidingDoorIndex = -1;
+let scpAudio = null;
+window.scpAnimations = null;
+window.scpMixers = [];
+
+let mainAudio = null;
+function stopMainAudio() {
+  if (mainAudio && !mainAudio.paused) {
+    fadeOutAudio(mainAudio, 1500);
+  }
+  if (typeof scpAudio !== 'undefined' && scpAudio && !scpAudio.paused) {
+    fadeOutAudio(scpAudio, 1500);
+  }
+}
+
+const gltfLoader = new GLTFLoader();
+gltfLoader.load('assets/3D-models/amnesia.glb', (gltf) => {
+  scpModel = gltf.scene;
+  if (gltf.animations && gltf.animations.length > 0) {
+    window.scpAnimations = gltf.animations;
+  }
+  
+  // Calculate original size and scale it to fit a ~2.2 unit height (slightly taller than the player)
+  const box = new THREE.Box3().setFromObject(scpModel);
+  const size = new THREE.Vector3();
+  box.getSize(size);
+  
+  const targetHeight = 2.2;
+  const scaleFactor = targetHeight / size.y;
+  scpModel.scale.set(scaleFactor, scaleFactor, scaleFactor);
+});
+
 // ===== TWILIGHT STATE =====
 const isMirrorTab = new URLSearchParams(window.location.search).has('mirror');
 let twilightChannel = null;
 let twilightShadowMesh = null;
 let twilightEscapeDoor = null;
+let twilightEscapeTrigger = null;
 
 // ===== GAME FUNCTIONS =====
 
@@ -71,6 +107,8 @@ function buildRoom(enteredFrom = -1) {
     ({ colliders, doorTriggers, interactables } = roomGenerator.generatePersistenceRoom());
   } else if (gameManager.state === 'island_room') {
     ({ colliders, doorTriggers, interactables } = roomGenerator.generateIslandRoom());
+  } else if (gameManager.state === 'scp_room') {
+    ({ colliders, doorTriggers, interactables } = roomGenerator.generateScpRoom(scpModel));
   } else if (isCursed) {
     // Render the special cursed room
     ({ colliders, doorTriggers, interactables } = roomGenerator.generateCursedRoom());
@@ -103,7 +141,9 @@ function buildRoom(enteredFrom = -1) {
       cursedIdx,
       persistenceIdx,
       echoIdx,
-      gameManager.state === 'ladder_room'
+      gameManager.state === 'ladder_room',
+      isBeingChased ? scpHidingDoorIndex : -1,
+      scpModel
     ));
   }
 
@@ -128,6 +168,12 @@ async function handleDoorTransition(doorIndex) {
   // Fade to black
   await uiManager.fadeToBlack(500);
 
+  // If chased and picked the wrong door, jump scare!
+  if (isBeingChased && doorIndex === scpHidingDoorIndex) {
+    handleScpDeathSequence();
+    return;
+  }
+
   // Update game state
   const result = gameManager.transitionDoor(doorIndex);
 
@@ -144,6 +190,37 @@ async function handleDoorTransition(doorIndex) {
 
     uiManager.hideMessage();
     restartGame();
+    return;
+  } else if (result === 'scp_room') {
+    stopMainAudio();
+
+    if (twilightChannel) {
+      twilightChannel.postMessage({ type: 'win' });
+      twilightChannel.close();
+      twilightChannel = null;
+    }
+    
+    if (twilightEscapeDoor) { scene.remove(twilightEscapeDoor); twilightEscapeDoor = null; }
+    if (twilightEscapeTrigger) { scene.remove(twilightEscapeTrigger); twilightEscapeTrigger = null; }
+    if (twilightShadowMesh) { scene.remove(twilightShadowMesh); twilightShadowMesh = null; }
+    document.getElementById('game-canvas').classList.remove('twilight-real');
+    scene.background = new THREE.Color(0x0a0804);
+
+    if (!scpAudio) {
+      scpAudio = new Audio("assets/The Whispers Of Xel'lotath.mp3");
+      scpAudio.loop = true;
+      scpAudio.volume = 0;
+    }
+    scpAudio.play().catch(e => console.warn('SCP audio failed:', e));
+    fadeInAudio(scpAudio, 2000, 0.25);
+
+    playerController.resetPosition(0, 0, 0);
+    interactionManager.clearInteractables();
+    buildRoom(-1);
+    await uiManager.fadeFromBlack(500);
+    playerController.enabled = true;
+    isTransitioning = false;
+    doorCheckCooldown = 60;
     return;
   } else if (result === 'ladder_room') {
     playerController.resetPosition(0, 3, 0);
@@ -170,6 +247,14 @@ async function handleDoorTransition(doorIndex) {
   playerController.resetPosition(0, 3, 0);
   interactionManager.clearInteractables();
 
+  if (isBeingChased) {
+    // Randomly pick one of the 3 doors that is NOT the enteredFrom
+    let options = [0, 1, 2];
+    const enteredFromIdx = result === 'ladder_room' ? -1 : (doorIndex === 0 ? 0 : doorIndex === 1 ? 2 : 1);
+    options = options.filter(idx => idx !== enteredFromIdx);
+    scpHidingDoorIndex = options[Math.floor(Math.random() * options.length)];
+  }
+
   // If cursed, the logic still proceeds by building the room
   // but buildRoom() checks gameManager.state
   buildRoom(-1);
@@ -182,12 +267,53 @@ async function handleDoorTransition(doorIndex) {
   doorCheckCooldown = 60; // frames cooldown before checking doors again
 }
 
+async function handleScpDeathSequence() {
+  if (isTransitioning) return;
+  isTransitioning = true;
+  playerController.enabled = false;
+  stopMainAudio();
+
+  if (scpAudio && !scpAudio.paused) {
+    fadeOutAudio(scpAudio, 1000);
+  }
+
+  if (scpModel) {
+    scene.add(scpModel);
+    
+    // Position SCP right in front of camera
+    const camDir = new THREE.Vector3();
+    camera.getWorldDirection(camDir);
+    const scarePos = camera.position.clone().add(camDir.multiplyScalar(1.5));
+    scpModel.position.copy(scarePos);
+    scpModel.lookAt(camera.position);
+    scpModel.position.y -= 1.5; 
+  }
+
+  // Flash red light
+  const scareLight = new THREE.PointLight(0xff0000, 10, 10);
+  scareLight.position.copy(camera.position);
+  scene.add(scareLight);
+
+  uiManager.showMessage("SCP-096 caught you.\nGAME OVER", 4000);
+  
+  await sleep(1000); 
+
+  await uiManager.fadeToBlack(500);
+
+  gameManager.setState('gameover');
+  
+  await sleep(2500);
+  uiManager.hideMessage();
+  restartGame();
+}
+
 /**
  * Handle player finding the target.
  */
 async function handleWin() {
   if (isTransitioning) return;
   isTransitioning = true;
+  stopMainAudio();
 
   playerController.enabled = false;
   gameManager.setState('win');
@@ -210,6 +336,17 @@ async function restartGame() {
   interactionManager.clearInteractables();
   interactionManager.isInteracting = false;
   uiManager.closeDialogue();
+  isBeingChased = false;
+  scpHidingDoorIndex = -1;
+
+  if (scpAudio && !scpAudio.paused) {
+    fadeOutAudio(scpAudio, 1000);
+  }
+
+  if (mainAudio && mainAudio.paused) {
+    mainAudio.play().catch(e => console.warn('Main audio play failed:', e));
+    fadeInAudio(mainAudio, 2000, 0.25);
+  }
 
   playerController.resetPosition(0, 3);
   buildRoom(-1);
@@ -235,9 +372,15 @@ function checkDoorTriggers() {
     const dz = Math.abs(playerPos.z - triggerPos.z);
 
     if (doorIndex === 99) {
-      // Hole trigger — use wider zone
+      // Hole trigger - use wider zone
       if (dx < 1.0 && dz < 1.0) {
         handleTwilightFallSequence();
+        return;
+      }
+    } else if (doorIndex === 98) {
+      // White door trigger
+      if (dx < 0.9 && dz < 0.8) {
+        handleDoorTransition(98);
         return;
       }
     } else if (doorIndex === 100) {
@@ -280,6 +423,7 @@ async function handleLadderSequence() {
   if (isTransitioning) return;
   isTransitioning = true;
   playerController.enabled = false;
+  stopMainAudio();
 
   await uiManager.fadeToBlack(1000);
   
@@ -288,6 +432,7 @@ async function handleLadderSequence() {
   uiManager.hidePrompt();
 
   isOuterSpace = true;
+  scene.fog = null;
   camera.far = 5000;
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   camera.aspect = window.innerWidth / window.innerHeight;
@@ -357,6 +502,7 @@ async function handleEldritchSequence() {
   if (isTransitioning) return;
   isTransitioning = true;
   playerController.enabled = false;
+  stopMainAudio();
   interactionManager.clearInteractables();
   uiManager.hidePrompt();
 
@@ -544,6 +690,7 @@ async function handlePersistenceSequence() {
   if (isTransitioning) return;
   isTransitioning = true;
   playerController.enabled = false;
+  stopMainAudio();
   interactionManager.clearInteractables();
   uiManager.hidePrompt();
 
@@ -601,6 +748,7 @@ async function handleEchoSequence() {
   if (isTransitioning) return;
   isTransitioning = true;
   playerController.enabled = false;
+  stopMainAudio();
   interactionManager.clearInteractables();
   uiManager.hidePrompt();
 
@@ -786,6 +934,7 @@ async function handleTwilightFallSequence() {
   if (isTransitioning) return;
   isTransitioning = true;
   playerController.enabled = false;
+  stopMainAudio();
 
   // Animate camera falling downward over 1.5 seconds
   const fallDuration = 1500;
@@ -828,7 +977,12 @@ async function handleTwilightFallSequence() {
 async function handleTwilightSequence() {
   if (isTransitioning) return;
   isTransitioning = true;
-  playerController.enabled = false;
+  
+  // Player is allowed to move in the original tab now!
+  playerController.resetPosition(0, 3, 0);
+  playerController.setColliders([]);
+  playerController.enabled = true;
+  
   interactionManager.clearInteractables();
   uiManager.hidePrompt();
 
@@ -853,6 +1007,14 @@ async function handleTwilightSequence() {
   twilightEscapeDoor.position.set(0, 1.3, -8);
   scene.add(twilightEscapeDoor);
 
+  const triggerGeo = new THREE.BoxGeometry(1.8, 2.6, 0.8);
+  const triggerMat = new THREE.MeshBasicMaterial({ visible: false });
+  twilightEscapeTrigger = new THREE.Mesh(triggerGeo, triggerMat);
+  twilightEscapeTrigger.position.set(0, 1.3, -7.6);
+  scene.add(twilightEscapeTrigger);
+
+  window._doorTriggers = [{ mesh: twilightEscapeTrigger, doorIndex: 98 }];
+
   const shadowGeo = new THREE.CylinderGeometry(0.3, 0.3, 1.6);
   const shadowMat = new THREE.MeshBasicMaterial({ color: 0xffaa00, transparent: true, opacity: 0.6 });
   twilightShadowMesh = new THREE.Mesh(shadowGeo, shadowMat);
@@ -869,6 +1031,7 @@ async function handleTwilightSequence() {
   };
 
   await uiManager.fadeFromBlack(1000);
+  isTransitioning = false;
 }
 
 async function finishTwilightSequence(targetState = 'win') {
@@ -883,8 +1046,10 @@ async function finishTwilightSequence(targetState = 'win') {
   gameCanvas.classList.remove('twilight-real');
 
   if (twilightEscapeDoor) scene.remove(twilightEscapeDoor);
+  if (twilightEscapeTrigger) scene.remove(twilightEscapeTrigger);
   if (twilightShadowMesh) scene.remove(twilightShadowMesh);
   twilightEscapeDoor = null;
+  twilightEscapeTrigger = null;
   twilightShadowMesh = null;
 
   if (targetState === 'mirage') {
@@ -1055,6 +1220,14 @@ document.getElementById('start-btn').addEventListener('click', () => {
   uiManager.hideStartScreen();
   playerController.lock();
 
+  if (!mainAudio) {
+    mainAudio = new Audio('assets/Dont cry over spilled milk ll.mp3');
+    mainAudio.loop = true;
+    mainAudio.volume = 0;
+    mainAudio.play().catch(e => console.warn('Main audio failed:', e));
+    fadeInAudio(mainAudio, 2000, 0.25);
+  }
+
   // On first lock, start the game
   if (gameManager.state === 'start') {
     gameManager.reset();
@@ -1136,7 +1309,36 @@ function animate() {
     return;
   }
 
-  if (gameManager.state === 'playing' || gameManager.state === 'ladder_room') {
+  if (gameManager.state === 'playing' || gameManager.state === 'ladder_room' || gameManager.state === 'scp_room' || gameManager.state === 'twilight') {
+    // Look detection for SCP
+    if (gameManager.state === 'scp_room' && !isBeingChased && scpModel && !isTransitioning) {
+      const camDir = new THREE.Vector3();
+      camera.getWorldDirection(camDir);
+      
+      const scpPos = new THREE.Vector3();
+      scpModel.getWorldPosition(scpPos);
+      
+      const toScp = scpPos.clone().sub(camera.position).normalize();
+      const dot = camDir.dot(toScp);
+      
+      if (dot > 0.8) {
+        isBeingChased = true;
+        
+        // Wait 0.25 seconds before showing message and vanishing
+        setTimeout(() => {
+          if (gameManager.state === 'scp_room') {
+            uiManager.showMessage("It saw you looking...", 2000);
+            setTimeout(() => uiManager.hideMessage(), 2000);
+            
+            const scpMesh = scene.getObjectByName('scp_clone');
+            if (scpMesh && scpMesh.parent) {
+              scpMesh.parent.remove(scpMesh);
+            }
+          }
+        }, 250);
+      }
+    }
+
     // Update player movement
     playerController.update(delta);
 
@@ -1144,6 +1346,9 @@ function animate() {
     if (!interactionManager.isInteracting) {
       interactionManager.update();
     }
+    
+    // Update SCP animations
+    window.scpMixers.forEach(mixer => mixer.update(delta));
 
     // Freeze movement during dialogue
     playerController.enabled = !interactionManager.isInteracting && !isTransitioning;

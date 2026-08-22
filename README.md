@@ -1,13 +1,17 @@
-# A-Maze
+# Maze Finder
 
 A simple 3D web-based procedural maze game made with Three.js.
 
 ## Overview
 
-In `A-Maze`, you are tasked with finding a target object inside a procedurally generated bunker. 
+In `Maze Finder`, you are tasked with finding a target object inside a procedurally generated bunker. 
 In each room, there are three doors leading further into the structure, and next to each door there's a Sentinel NPC. The NPCs will give you either positive hints on where to go, or negative hints (telling you the passage is a dead end/empty).
 
 Follow the positive hints to eventually find the glowing green orb (the target) and survive. If you choose the wrong passage, you will be lost in the bunker off the right path, will no longer find any useful hints, and will eventually run out of rooms, resulting in a Game Over.
+
+## Run Now
+
+**[Run Maze Finder](https://diogocosta408.github.io/Maze_Finder/)**
 
 ## Controls
 
